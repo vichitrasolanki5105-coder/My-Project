@@ -1,0 +1,151 @@
+import { useState, useEffect } from "react";
+import {
+  Bot,
+  ArrowRight,
+  LayoutDashboard,
+  Menu,
+  X,
+} from "lucide-react";
+
+const NAV_LINKS = [
+  { label: "Home", href: "#home" },
+  { label: "Features", href: "#features" },
+  { label: "How It Works", href: "#how-it-works" },
+  { label: "Pricing", href: "#pricing" },
+];
+
+/**
+ * Responsive sticky SaaS navbar with brand logo, section links,
+ * Dashboard shortcut, Login, and Get Started actions.
+ */
+export default function Navbar({ onOpenDashboard, onOpenLogin, onOpenSignup }) {
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      setScrolled(window.scrollY > 16);
+    };
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  const handleLinkClick = () => {
+    setMobileOpen(false);
+  };
+
+  return (
+    <header className={`navbar-wrapper ${scrolled ? "navbar-scrolled" : ""}`}>
+      <nav className="navbar" aria-label="Main navigation">
+        <a href="#home" className="logo" onClick={handleLinkClick}>
+          <div className="logo-icon">
+            <Bot size={22} />
+          </div>
+          <span>
+            AI <span className="logo-highlight">Interviewer</span>
+          </span>
+        </a>
+
+        <div className="nav-links">
+          {NAV_LINKS.map((item) => (
+            <a key={item.href} href={item.href} className="nav-link">
+              {item.label}
+            </a>
+          ))}
+        </div>
+
+        <div className="nav-buttons">
+          <button
+            type="button"
+            className="nav-dashboard-btn"
+            onClick={onOpenDashboard}
+          >
+            <LayoutDashboard size={16} />
+            <span>Dashboard</span>
+          </button>
+
+          <button
+            type="button"
+            className="login-btn"
+            onClick={onOpenLogin}
+          >
+            Login
+          </button>
+
+          <button
+            type="button"
+            className="get-started-btn"
+            onClick={onOpenSignup}
+          >
+            <span>Get Started</span>
+            <ArrowRight size={16} />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          className="mobile-menu-toggle"
+          aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
+          aria-expanded={mobileOpen}
+          onClick={() => setMobileOpen((prev) => !prev)}
+        >
+          {mobileOpen ? <X size={22} /> : <Menu size={22} />}
+        </button>
+      </nav>
+
+      {mobileOpen && (
+        <div className="mobile-drawer" role="dialog" aria-label="Mobile menu">
+          <div className="mobile-nav-links">
+            {NAV_LINKS.map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                className="mobile-nav-link"
+                onClick={handleLinkClick}
+              >
+                {item.label}
+              </a>
+            ))}
+          </div>
+
+          <div className="mobile-nav-actions">
+            <button
+              type="button"
+              className="nav-dashboard-btn mobile-full-btn"
+              onClick={() => {
+                setMobileOpen(false);
+                onOpenDashboard();
+              }}
+            >
+              <LayoutDashboard size={16} />
+              <span>Dashboard</span>
+            </button>
+
+            <button
+              type="button"
+              className="login-btn mobile-full-btn"
+              onClick={() => {
+                setMobileOpen(false);
+                onOpenLogin();
+              }}
+            >
+              Login
+            </button>
+
+            <button
+              type="button"
+              className="get-started-btn mobile-full-btn"
+              onClick={() => {
+                setMobileOpen(false);
+                onOpenSignup();
+              }}
+            >
+              <span>Get Started</span>
+              <ArrowRight size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+    </header>
+  );
+}

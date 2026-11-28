@@ -1,0 +1,384 @@
+import { useState, useEffect } from "react";
+import {
+  Bot,
+  Mail,
+  LockKeyhole,
+  UserRound,
+  Eye,
+  EyeOff,
+  X,
+  ArrowRight,
+  CheckCircle2,
+  Brain,
+  Sparkles,
+  TrendingUp,
+  ShieldCheck,
+} from "lucide-react";
+
+const AUTH_HIGHLIGHTS = [
+  {
+    icon: Brain,
+    title: "Role-Based Questions",
+    desc: "Tailored Technical & HR interview prompts.",
+  },
+  {
+    icon: Sparkles,
+    title: "Instant AI Feedback",
+    desc: "Pinpoint strengths and sharpen weak spots.",
+  },
+  {
+    icon: TrendingUp,
+    title: "Progress Analytics",
+    desc: "Track your readiness score over time.",
+  },
+];
+
+function GoogleIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#EA4335"
+        d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.5 14.6 2.6 12 2.6 6.8 2.6 2.6 6.8 2.6 12s4.2 9.4 9.4 9.4c5.4 0 9-3.8 9-9.1 0-.6-.1-1.1-.2-1.6H12z"
+      />
+      <path
+        fill="#34A853"
+        d="M3.7 7.4l3.2 2.3C7.8 7.5 9.7 6 12 6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.5 14.6 2.6 12 2.6 8.3 2.6 5.1 4.7 3.7 7.4z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M12 21.4c2.5 0 4.7-.8 6.3-2.3l-2.9-2.4c-.8.6-1.9 1-3.4 1-3.8 0-5.1-2.6-5.4-3.8l-3.2 2.5c1.5 3 4.6 5 8.6 5z"
+      />
+      <path
+        fill="#4285F4"
+        d="M21 12.3c0-.6-.1-1.1-.2-1.6H12v3.9h5.4c-.3 1.2-1 2.2-2 2.9l2.9 2.4c1.7-1.6 2.7-4 2.7-7.6z"
+      />
+    </svg>
+  );
+}
+
+function GitHubIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 2C6.48 2 2 6.58 2 12.23c0 4.52 2.87 8.35 6.84 9.7.5.1.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.05 1.53 1.05.9 1.57 2.35 1.12 2.92.85.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.27 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.51.34 1.91-1.32 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.6.69.49A10.22 10.22 0 0 0 22 12.23C22 6.58 17.52 2 12 2z" />
+    </svg>
+  );
+}
+
+function LinkedInIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <rect width="24" height="24" rx="4" fill="#0A66C2" />
+      <path
+        fill="#FFFFFF"
+        d="M7.5 9.5H5V18h2.5V9.5zm-1.25-4A1.45 1.45 0 0 0 4.8 6.95c0 .8.65 1.45 1.45 1.45.8 0 1.45-.65 1.45-1.45A1.45 1.45 0 0 0 6.25 5.5zM19 13.1c0-2.4-1.28-3.8-3.35-3.8-1.55 0-2.25.85-2.65 1.45V9.5h-2.5c.03.8 0 8.5 0 8.5H13v-4.75c0-.25.02-.5.1-.68.2-.5.66-1.02 1.45-1.02 1.02 0 1.45.77 1.45 1.9V18H19v-4.9z"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Animated two-panel Sign In / Sign Up card modal featuring a live AI showcase
+ * card, smooth tab transitions, labeled inputs, and social auth shortcuts.
+ */
+export default function AuthModal({
+  authPage,
+  formData,
+  showPassword,
+  onTogglePassword,
+  onChange,
+  onSubmit,
+  onClose,
+  onSwitchToLogin,
+  onSwitchToSignup,
+  onSocialAuth,
+}) {
+  const [resetSent, setResetSent] = useState(false);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
+  const isSignup = authPage === "signup";
+
+  return (
+    <div
+      className="auth-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auth-modal-title"
+      onClick={onClose}
+    >
+      <div
+        className="auth-modal auth-modal-split"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          className="auth-close"
+          aria-label="Close authentication modal"
+          onClick={onClose}
+        >
+          <X size={18} />
+        </button>
+
+        {/* Left Animated Showcase Card */}
+        <aside className="auth-showcase-card" aria-hidden="true">
+          <div className="auth-showcase-orb" />
+          <div className="auth-showcase-grid" />
+
+          <div className="auth-showcase-top">
+            <div className="auth-brand-pill">
+              <Bot size={16} />
+              <span>AI Interviewer</span>
+            </div>
+
+            <h3>
+              {isSignup
+                ? "Prepare Smarter. Land Offers Faster."
+                : "Your AI Coach Is Ready."}
+            </h3>
+            <p>
+              {isSignup
+                ? "Join candidates sharpening their technical and behavioral answers with real-time AI feedback."
+                : "Jump back into your mock interviews, review saved scores, and track your steady progress."}
+            </p>
+          </div>
+
+          <div className="auth-feature-cards">
+            {AUTH_HIGHLIGHTS.map((item, idx) => {
+              const Icon = item.icon;
+              return (
+                <div
+                  key={item.title}
+                  className="auth-mini-card"
+                  style={{ "--card-delay": `${idx * 90}ms` }}
+                >
+                  <div className="auth-mini-icon">
+                    <Icon size={17} />
+                  </div>
+                  <div>
+                    <strong>{item.title}</strong>
+                    <span>{item.desc}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="auth-readiness-card">
+            <div className="auth-readiness-badge">
+              <ShieldCheck size={15} />
+              <span>AI Readiness Boost</span>
+            </div>
+            <div className="auth-readiness-stats">
+              <div>
+                <strong>92%</strong>
+                <span>Clarity Score</span>
+              </div>
+              <div className="auth-readiness-divider" />
+              <div>
+                <strong>+34%</strong>
+                <span>Avg Improvement</span>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        {/* Right Form Card */}
+        <div className="auth-form-card">
+          <div className="auth-mode-tabs" role="tablist" aria-label="Authentication mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!isSignup}
+              className={`auth-mode-tab ${!isSignup ? "is-active" : ""}`}
+              onClick={() => {
+                setResetSent(false);
+                onSwitchToLogin();
+              }}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isSignup}
+              className={`auth-mode-tab ${isSignup ? "is-active" : ""}`}
+              onClick={() => {
+                setResetSent(false);
+                onSwitchToSignup();
+              }}
+            >
+              Sign Up
+            </button>
+          </div>
+
+          <div key={authPage} className="auth-animated-body">
+            <div className="auth-header">
+              <h2 id="auth-modal-title">
+                {isSignup ? "Create your account 🚀" : "Welcome back 👋"}
+              </h2>
+
+              <p className="auth-subtitle">
+                {isSignup
+                  ? "Start your journey to crack your dream job"
+                  : "Sign in to continue your interview practice"}
+              </p>
+            </div>
+
+            <form className="auth-form" onSubmit={onSubmit}>
+              {isSignup && (
+                <div className="auth-field">
+                  <label htmlFor="auth-name">Full Name</label>
+                  <div className="auth-input-group">
+                    <UserRound size={17} />
+                    <input
+                      id="auth-name"
+                      type="text"
+                      name="name"
+                      placeholder="Enter your full name"
+                      value={formData.name}
+                      onChange={onChange}
+                      required
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="auth-field">
+                <label htmlFor="auth-email">Email Address</label>
+                <div className="auth-input-group">
+                  <Mail size={17} />
+                  <input
+                    id="auth-email"
+                    type="email"
+                    name="email"
+                    placeholder="Enter your email"
+                    value={formData.email}
+                    onChange={onChange}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="auth-field">
+                <label htmlFor="auth-password">Password</label>
+                <div className="auth-input-group">
+                  <LockKeyhole size={17} />
+                  <input
+                    id="auth-password"
+                    type={showPassword ? "text" : "password"}
+                    name="password"
+                    placeholder={
+                      isSignup ? "Create a password" : "Enter your password"
+                    }
+                    value={formData.password}
+                    onChange={onChange}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    onClick={onTogglePassword}
+                  >
+                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                </div>
+              </div>
+
+              {!isSignup && (
+                <div className="auth-forgot-row">
+                  {resetSent ? (
+                    <span className="auth-reset-msg">
+                      <CheckCircle2 size={14} />
+                      Reset instructions sent if an account exists.
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="auth-forgot-btn"
+                      onClick={() => setResetSent(true)}
+                    >
+                      Forgot Password?
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <button type="submit" className="auth-submit">
+                <span>{isSignup ? "Sign Up" : "Sign In"}</span>
+                <ArrowRight size={17} />
+              </button>
+            </form>
+
+            <div className="auth-divider">
+              <span>or continue with</span>
+            </div>
+
+            <div className="auth-social-grid">
+              <button
+                type="button"
+                className="auth-social-btn"
+                aria-label="Continue with Google"
+                onClick={() => onSocialAuth("Google")}
+              >
+                <GoogleIcon />
+              </button>
+              <button
+                type="button"
+                className="auth-social-btn"
+                aria-label="Continue with GitHub"
+                onClick={() => onSocialAuth("GitHub")}
+              >
+                <GitHubIcon />
+              </button>
+              <button
+                type="button"
+                className="auth-social-btn"
+                aria-label="Continue with LinkedIn"
+                onClick={() => onSocialAuth("LinkedIn")}
+              >
+                <LinkedInIcon />
+              </button>
+            </div>
+
+            <div className="auth-switch">
+              {isSignup ? (
+                <>
+                  Already have an account?{" "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetSent(false);
+                      onSwitchToLogin();
+                    }}
+                  >
+                    Sign In
+                  </button>
+                </>
+              ) : (
+                <>
+                  Don&apos;t have an account?{" "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetSent(false);
+                      onSwitchToSignup();
+                    }}
+                  >
+                    Sign Up
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
