@@ -32,7 +32,6 @@ function App() {
     password: "",
   });
 
-  // Scroll-reveal observer for homepage sections
   useEffect(() => {
     if (showDashboard || showSetup || showInterview) return undefined;
 
@@ -40,7 +39,6 @@ function App() {
     if (!sections.length) return undefined;
 
     const reducedMotion =
-      typeof window !== "undefined" &&
       window.matchMedia &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -62,6 +60,7 @@ function App() {
     );
 
     sections.forEach((section) => observer.observe(section));
+
     return () => observer.disconnect();
   }, [showDashboard, showSetup, showInterview]);
 
@@ -96,7 +95,8 @@ function App() {
     }));
   };
 
-  const handleSubmit = (e) => {
+  // REAL SIGNUP AND LOGIN API
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
     if (!formData.email || !formData.password) {
@@ -104,23 +104,70 @@ function App() {
       return;
     }
 
-    if (authPage === "signup" && !formData.name) {
+    if (authPage === "signup" && !formData.name.trim()) {
       alert("Please enter your name.");
       return;
     }
 
-    setAuthPage(null);
-    setShowDashboard(true);
+    try {
+      const endpoint =
+        authPage === "signup"
+          ? "http://localhost:5000/api/auth/signup"
+          : "http://localhost:5000/api/auth/login";
+
+      const requestData =
+        authPage === "signup"
+          ? {
+              name: formData.name.trim(),
+              email: formData.email.trim().toLowerCase(),
+              password: formData.password,
+            }
+          : {
+              email: formData.email.trim().toLowerCase(),
+              password: formData.password,
+            };
+
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(requestData),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        alert(data.message || "Authentication failed.");
+        return;
+      }
+
+      // Save login information for this browser session
+      sessionStorage.setItem("token", data.token);
+      sessionStorage.setItem("user", JSON.stringify(data.user));
+
+      setFormData({
+        name: data.user.name,
+        email: data.user.email,
+        password: "",
+      });
+
+      setAuthPage(null);
+      setShowDashboard(true);
+
+      alert(data.message);
+
+    } catch (error) {
+      console.error("Authentication Error:", error);
+
+      alert(
+        "Backend connection failed. Please check whether your backend server is running."
+      );
+    }
   };
 
-  const handleSocialAuth = (provider) => {
-    setFormData((prev) => ({
-      ...prev,
-      name: prev.name || `${provider} User`,
-      email: prev.email || `${provider.toLowerCase()}@interviewai.app`,
-    }));
-    setAuthPage(null);
-    setShowDashboard(true);
+  const handleSocialAuth = () => {
+    alert("Google and social login will be connected separately.");
   };
 
   const handleOpenDashboard = () => {
@@ -172,7 +219,11 @@ function App() {
   if (showDashboard) {
     return (
       <Dashboard
-        userName={formData.name || formData.email?.split("@")[0] || "Candidate"}
+        userName={
+          formData.name ||
+          formData.email?.split("@")[0] ||
+          "Candidate"
+        }
         onBackHome={() => setShowDashboard(false)}
         onStartInterview={handleStartSetup}
       />
@@ -200,10 +251,10 @@ function App() {
 
         <PricingSection onSelectPlan={openSignup} />
 
-        {/* Bottom CTA Section */}
         <section className="cta-section reveal-section">
           <div className="cta-card">
             <div className="cta-glow" aria-hidden="true" />
+
             <span className="section-pill">
               <Sparkles size={14} />
               READY TO LEVEL UP?
@@ -211,7 +262,9 @@ function App() {
 
             <h2>
               Start Practicing With Your{" "}
-              <span className="gradient-text">Personal AI Coach</span>
+              <span className="gradient-text">
+                Personal AI Coach
+              </span>
             </h2>
 
             <p>
@@ -242,13 +295,13 @@ function App() {
         </section>
       </main>
 
-      {/* Footer */}
       <footer className="footer">
         <div className="footer-inner">
           <a href="#home" className="logo">
             <div className="logo-icon">
               <Bot size={20} />
             </div>
+
             <span>
               AI <span className="logo-highlight">Interviewer</span>
             </span>
@@ -267,13 +320,14 @@ function App() {
         </div>
       </footer>
 
-      {/* Login / Signup Modal */}
       {authPage && (
         <AuthModal
           authPage={authPage}
           formData={formData}
           showPassword={showPassword}
-          onTogglePassword={() => setShowPassword((prev) => !prev)}
+          onTogglePassword={() =>
+            setShowPassword((prev) => !prev)
+          }
           onChange={handleChange}
           onSubmit={handleSubmit}
           onClose={closeAuth}

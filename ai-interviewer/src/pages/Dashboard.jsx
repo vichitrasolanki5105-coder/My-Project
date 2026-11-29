@@ -11,6 +11,7 @@ import {
   PlayCircle,
   FileText,
   Trophy,
+  LogOut,
 } from "lucide-react";
 
 import { getInterviewHistory } from "../utils/interviewHistory";
@@ -86,6 +87,18 @@ export default function Dashboard({
 
   const displayName = formatDisplayName(userName);
   const initials = displayName.slice(0, 2).toUpperCase();
+
+  // Logout functionality
+  const handleLogout = () => {
+    sessionStorage.removeItem("token");
+    sessionStorage.removeItem("user");
+
+    setMenuOpen(false);
+
+    if (onBackHome) {
+      onBackHome();
+    }
+  };
 
   const metrics = useMemo(() => {
     const total = history.length;
@@ -252,6 +265,7 @@ export default function Dashboard({
                   <PlayCircle size={15} />
                   <span>New Mock Interview</span>
                 </button>
+
                 {onBackHome && (
                   <button
                     type="button"
@@ -264,6 +278,15 @@ export default function Dashboard({
                     <span>Back to Homepage</span>
                   </button>
                 )}
+
+                {/* Logout Button */}
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                >
+                  <LogOut size={15} />
+                  <span>Logout</span>
+                </button>
               </div>
             )}
           </div>

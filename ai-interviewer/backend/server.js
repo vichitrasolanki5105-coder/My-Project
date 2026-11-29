@@ -3,6 +3,8 @@ const cors = require("cors");
 const mongoose = require("mongoose");
 require("dotenv").config();
 
+const authRoutes = require("./routes/authRoutes");
+
 const app = express();
 
 app.use(cors());
@@ -22,6 +24,9 @@ async function connectDB() {
 }
 
 connectDB();
+
+// Authentication Routes
+app.use("/api/auth", authRoutes);
 
 // Test API
 app.get("/", (req, res) => {
