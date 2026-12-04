@@ -1,19 +1,70 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import {
   Brain,
   Code2,
+  Server,
+  Coffee,
+  Terminal,
+  BarChart3,
+  Layers,
   BriefcaseBusiness,
   ArrowLeft,
   ArrowRight,
+  Sparkles,
+  Check,
+  Clock,
+  ListChecks,
+  Gauge,
+  ShieldCheck,
 } from "lucide-react";
 
 import "./InterviewSetup.css";
+
+const ROLE_OPTIONS = [
+  { name: "Frontend Developer", icon: Code2, tag: "UI & React" },
+  { name: "Backend Developer", icon: Server, tag: "APIs & DB" },
+  { name: "Java Developer", icon: Coffee, tag: "JVM & OOP" },
+  { name: "Python Developer", icon: Terminal, tag: "Automation" },
+  { name: "Data Scientist", icon: BarChart3, tag: "ML & Stats" },
+  { name: "Full Stack Developer", icon: Layers, tag: "End-to-End" },
+];
+
+const TYPE_OPTIONS = [
+  {
+    value: "Technical",
+    title: "Technical",
+    desc: "Core engineering, architecture & problem solving",
+    icon: Code2,
+  },
+  {
+    value: "HR",
+    title: "HR",
+    desc: "Behavioral, culture fit & communication skills",
+    icon: BriefcaseBusiness,
+  },
+];
+
+const DIFFICULTY_OPTIONS = [
+  { value: "Easy", desc: "Foundational concepts", tone: "tone-easy" },
+  { value: "Medium", desc: "Real-world scenarios", tone: "tone-medium" },
+  { value: "Hard", desc: "Deep & challenging", tone: "tone-hard" },
+];
+
+const QUESTION_OPTIONS = [
+  { value: "5", label: "5 Questions", mins: "~8 min" },
+  { value: "10", label: "10 Questions", mins: "~15 min" },
+  { value: "15", label: "15 Questions", mins: "~22 min" },
+  { value: "20", label: "20 Questions", mins: "~30 min" },
+];
 
 export default function InterviewSetup({ onBack, onStart }) {
   const [role, setRole] = useState("Frontend Developer");
   const [type, setType] = useState("Technical");
   const [difficulty, setDifficulty] = useState("Medium");
   const [questions, setQuestions] = useState("10");
+
+  const selectedQuestionObj =
+    QUESTION_OPTIONS.find((q) => q.value === questions) || QUESTION_OPTIONS[1];
 
   const handleStart = () => {
     onStart({
@@ -26,106 +77,248 @@ export default function InterviewSetup({ onBack, onStart }) {
 
   return (
     <div className="setup-page">
-      <nav className="setup-navbar">
-        <h2>
-          <Brain size={28} />
-          AI Interviewer
-        </h2>
+      <div className="setup-ambient-glow" aria-hidden="true" />
 
-        <button className="setup-back-btn" onClick={onBack}>
-          <ArrowLeft size={18} />
-          Back to Dashboard
+      <header className="setup-navbar">
+        <div className="setup-brand">
+          <div className="setup-brand-icon">
+            <Brain size={20} />
+          </div>
+          <span>
+            AI <span className="setup-brand-accent">Interviewer</span>
+          </span>
+        </div>
+
+        <button
+          type="button"
+          className="setup-back-btn"
+          onClick={onBack}
+        >
+          <ArrowLeft size={17} />
+          <span>Back to Dashboard</span>
         </button>
-      </nav>
+      </header>
 
       <main className="setup-container">
         <div className="setup-heading">
-          <span className="setup-badge">INTERVIEW CONFIGURATION</span>
+          <span className="setup-badge">
+            <Sparkles size={13} />
+            <span>INTERVIEW CONFIGURATION</span>
+          </span>
 
           <h1>
-            Customize Your
-            <br />
-            <span>Interview Experience</span>
+            Customize Your{" "}
+            <span className="setup-gradient-text">Interview Experience</span>
           </h1>
 
           <p>
-            Select your preferences and get ready for your AI-powered
-            mock interview.
+            Pick your target role, interview format, and difficulty to launch
+            an adaptive AI mock session tailored to your goals.
           </p>
         </div>
 
-        <div className="setup-card">
-          <h2>
-            <Code2 size={22} />
-            Choose Your Job Role
-          </h2>
+        <div className="setup-layout">
+          {/* Left Configuration Card */}
+          <section className="setup-card" aria-label="Interview preferences">
+            {/* Step 1: Role */}
+            <div className="setup-block">
+              <div className="setup-block-head">
+                <h2>
+                  <Code2 size={19} />
+                  <span>Choose Your Job Role</span>
+                </h2>
+                <span className="setup-step-tag">Step 1</span>
+              </div>
 
-          <select
-            value={role}
-            onChange={(e) => setRole(e.target.value)}
-          >
-            <option>Frontend Developer</option>
-            <option>Backend Developer</option>
-            <option>Java Developer</option>
-            <option>Python Developer</option>
-            <option>Data Scientist</option>
-            <option>Full Stack Developer</option>
-          </select>
+              <div className="role-cards-grid">
+                {ROLE_OPTIONS.map((item) => {
+                  const Icon = item.icon;
+                  const isSelected = role === item.name;
+                  return (
+                    <button
+                      type="button"
+                      key={item.name}
+                      className={`role-card ${isSelected ? "selected" : ""}`}
+                      onClick={() => setRole(item.name)}
+                    >
+                      <div className="role-card-icon">
+                        <Icon size={18} />
+                      </div>
+                      <div className="role-card-text">
+                        <strong>{item.name}</strong>
+                        <span>{item.tag}</span>
+                      </div>
+                      {isSelected && (
+                        <span className="role-card-check" aria-hidden="true">
+                          <Check size={13} />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-          <h2>
-            <BriefcaseBusiness size={22} />
-            Interview Type
-          </h2>
+            {/* Step 2: Type */}
+            <div className="setup-block">
+              <div className="setup-block-head">
+                <h2>
+                  <BriefcaseBusiness size={19} />
+                  <span>Interview Type</span>
+                </h2>
+                <span className="setup-step-tag">Step 2</span>
+              </div>
 
-          <div className="setup-options">
-            {["Technical", "HR"].map((item) => (
-              <button
-                key={item}
-                className={`setup-option ${
-                  type === item ? "selected" : ""
-                }`}
-                onClick={() => setType(item)}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
+              <div className="type-cards-grid">
+                {TYPE_OPTIONS.map((item) => {
+                  const Icon = item.icon;
+                  const isSelected = type === item.value;
+                  return (
+                    <button
+                      type="button"
+                      key={item.value}
+                      className={`type-card ${isSelected ? "selected" : ""}`}
+                      onClick={() => setType(item.value)}
+                    >
+                      <div className="type-card-top">
+                        <div className="type-card-icon">
+                          <Icon size={18} />
+                        </div>
+                        {isSelected && (
+                          <span className="type-card-check" aria-hidden="true">
+                            <Check size={13} />
+                          </span>
+                        )}
+                      </div>
+                      <strong>{item.title}</strong>
+                      <span>{item.desc}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-          <h2>
-            <Brain size={22} />
-            Difficulty Level
-          </h2>
+            {/* Step 3: Difficulty */}
+            <div className="setup-block">
+              <div className="setup-block-head">
+                <h2>
+                  <Gauge size={19} />
+                  <span>Difficulty Level</span>
+                </h2>
+                <span className="setup-step-tag">Step 3</span>
+              </div>
 
-          <div className="setup-options">
-            {["Easy", "Medium", "Hard"].map((item) => (
-              <button
-                key={item}
-                className={`setup-option ${
-                  difficulty === item ? "selected" : ""
-                }`}
-                onClick={() => setDifficulty(item)}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
+              <div className="difficulty-cards-grid">
+                {DIFFICULTY_OPTIONS.map((item) => {
+                  const isSelected = difficulty === item.value;
+                  return (
+                    <button
+                      type="button"
+                      key={item.value}
+                      className={`difficulty-card ${item.tone} ${
+                        isSelected ? "selected" : ""
+                      }`}
+                      onClick={() => setDifficulty(item.value)}
+                    >
+                      <div className="difficulty-top">
+                        <span className="difficulty-dot" aria-hidden="true" />
+                        <strong>{item.value}</strong>
+                      </div>
+                      <span>{item.desc}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-          <h2>Number of Questions</h2>
+            {/* Step 4: Number of Questions */}
+            <div className="setup-block">
+              <div className="setup-block-head">
+                <h2>
+                  <ListChecks size={19} />
+                  <span>Number of Questions</span>
+                </h2>
+                <span className="setup-step-tag">Step 4</span>
+              </div>
 
-          <select
-            value={questions}
-            onChange={(e) => setQuestions(e.target.value)}
-          >
-            <option value="5">5 Questions</option>
-            <option value="10">10 Questions</option>
-            <option value="15">15 Questions</option>
-            <option value="20">20 Questions</option>
-          </select>
+              <div className="question-cards-grid">
+                {QUESTION_OPTIONS.map((item) => {
+                  const isSelected = questions === item.value;
+                  return (
+                    <button
+                      type="button"
+                      key={item.value}
+                      className={`question-card ${isSelected ? "selected" : ""}`}
+                      onClick={() => setQuestions(item.value)}
+                    >
+                      <strong>{item.label}</strong>
+                      <span>
+                        <Clock size={12} />
+                        {item.mins}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
 
-          <button className="setup-start-btn" onClick={handleStart}>
-            Start Interview
-            <ArrowRight size={20} />
-          </button>
+          {/* Right Live Session Preview Card */}
+          <aside className="setup-summary-card" aria-label="Session summary">
+            <div className="summary-card-orb" aria-hidden="true" />
+
+            <div className="summary-header">
+              <span className="summary-status">
+                <span className="summary-pulse-dot" aria-hidden="true" />
+                Ready to Launch
+              </span>
+              <h3>Session Blueprint</h3>
+              <p>Live overview of your upcoming AI mock interview.</p>
+            </div>
+
+            <div className="summary-details">
+              <div className="summary-row">
+                <span>Target Role</span>
+                <strong>{role}</strong>
+              </div>
+              <div className="summary-row">
+                <span>Interview Type</span>
+                <strong>{type}</strong>
+              </div>
+              <div className="summary-row">
+                <span>Difficulty</span>
+                <strong>{difficulty}</strong>
+              </div>
+              <div className="summary-row">
+                <span>Questions</span>
+                <strong>{questions} Prompts</strong>
+              </div>
+              <div className="summary-row">
+                <span>Estimated Time</span>
+                <strong>{selectedQuestionObj.mins}</strong>
+              </div>
+            </div>
+
+            <div className="summary-perks">
+              <div className="summary-perk">
+                <ShieldCheck size={16} />
+                <span>Instant feedback &amp; score breakdown</span>
+              </div>
+              <div className="summary-perk">
+                <Sparkles size={16} />
+                <span>Saved automatically to your Dashboard</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="setup-start-btn"
+              onClick={handleStart}
+            >
+              <span>Start Interview</span>
+              <ArrowRight size={19} />
+            </button>
+          </aside>
         </div>
       </main>
     </div>

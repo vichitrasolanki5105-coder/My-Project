@@ -1,0 +1,71 @@
+const mongoose = require("mongoose");
+
+const responseItemSchema = new mongoose.Schema(
+  {
+    question: { type: String, required: true },
+    answer: { type: String, default: "" },
+    score: { type: Number, required: true, min: 0, max: 100 },
+    wordCount: { type: Number, default: 0 },
+    feedback: { type: String, default: "" },
+    strengths: [{ type: String }],
+    improvements: [{ type: String }],
+  },
+  { _id: false }
+);
+
+const interviewSchema = new mongoose.Schema(
+  {
+    user: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      index: true,
+    },
+    role: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    type: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    difficulty: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    totalQuestions: {
+      type: Number,
+      required: true,
+      min: 1,
+    },
+    score: {
+      type: Number,
+      required: true,
+      min: 0,
+      max: 100,
+    },
+    performance: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    responses: {
+      type: [responseItemSchema],
+      default: [],
+    },
+    date: {
+      type: Date,
+      default: Date.now,
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+const Interview = mongoose.model("Interview", interviewSchema);
+
+module.exports = Interview;
