@@ -16,8 +16,10 @@ import {
   ListChecks,
   Gauge,
   ShieldCheck,
+  AlertCircle,
 } from "lucide-react";
 
+import { setupInterviewApi } from "../utils/api";
 import "./InterviewSetup.css";
 
 const ROLE_OPTIONS = [
@@ -57,22 +59,41 @@ const QUESTION_OPTIONS = [
   { value: "20", label: "20 Questions", mins: "~30 min" },
 ];
 
-export default function InterviewSetup({ onBack, onStart }) {
+export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
   const [role, setRole] = useState("Frontend Developer");
   const [type, setType] = useState("Technical");
   const [difficulty, setDifficulty] = useState("Medium");
   const [questions, setQuestions] = useState("10");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
   const selectedQuestionObj =
     QUESTION_OPTIONS.find((q) => q.value === questions) || QUESTION_OPTIONS[1];
 
-  const handleStart = () => {
-    onStart({
-      role,
-      type,
-      difficulty,
-      questions,
-    });
+  const handleStart = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const data = await setupInterviewApi({
+        role,
+        type,
+        difficulty,
+        questions,
+      });
+
+      onStart({
+        ...(data.config || { role, type, difficulty, questions }),
+        questionList: data.questionList || [],
+      });
+    } catch (err) {
+      if (err.status === 401 && onAuthExpired) {
+        onAuthExpired();
+        return;
+      }
+      setError(err.message || "Unable to prepare interview questions.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -92,6 +113,7 @@ export default function InterviewSetup({ onBack, onStart }) {
         <button
           type="button"
           className="setup-back-btn"
+          disabled={loading}
           onClick={onBack}
         >
           <ArrowLeft size={17} />
@@ -138,6 +160,7 @@ export default function InterviewSetup({ onBack, onStart }) {
                     <button
                       type="button"
                       key={item.name}
+                      disabled={loading}
                       className={`role-card ${isSelected ? "selected" : ""}`}
                       onClick={() => setRole(item.name)}
                     >
@@ -177,6 +200,7 @@ export default function InterviewSetup({ onBack, onStart }) {
                     <button
                       type="button"
                       key={item.value}
+                      disabled={loading}
                       className={`type-card ${isSelected ? "selected" : ""}`}
                       onClick={() => setType(item.value)}
                     >
@@ -215,6 +239,7 @@ export default function InterviewSetup({ onBack, onStart }) {
                     <button
                       type="button"
                       key={item.value}
+                      disabled={loading}
                       className={`difficulty-card ${item.tone} ${
                         isSelected ? "selected" : ""
                       }`}
@@ -248,6 +273,7 @@ export default function InterviewSetup({ onBack, onStart }) {
                     <button
                       type="button"
                       key={item.value}
+                      disabled={loading}
                       className={`question-card ${isSelected ? "selected" : ""}`}
                       onClick={() => setQuestions(item.value)}
                     >
@@ -306,16 +332,24 @@ export default function InterviewSetup({ onBack, onStart }) {
               </div>
               <div className="summary-perk">
                 <Sparkles size={16} />
-                <span>Saved automatically to your Dashboard</span>
+                <span>Saved automatically to your MongoDB history</span>
               </div>
             </div>
+
+            {error && (
+              <div className="setup-error-banner" role="alert">
+                <AlertCircle size={15} />
+                <span>{error}</span>
+              </div>
+            )}
 
             <button
               type="button"
               className="setup-start-btn"
+              disabled={loading}
               onClick={handleStart}
             >
-              <span>Start Interview</span>
+              <span>{loading ? "Preparing Questions..." : "Start Interview"}</span>
               <ArrowRight size={19} />
             </button>
           </aside>

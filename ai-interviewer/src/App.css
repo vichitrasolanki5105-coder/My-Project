@@ -1767,6 +1767,41 @@ a {
   text-decoration: underline;
 }
 
+.auth-error-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: rgba(244, 63, 94, 0.14);
+  border: 1px solid rgba(244, 63, 94, 0.35);
+  color: #fecdd3;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.auth-error-banner svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: #fb7185;
+}
+
+.auth-social-notice {
+  margin-top: 10px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #d8b4fe;
+}
+
+.auth-submit:disabled,
+.auth-social-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+  transform: none;
+}
+
 @keyframes authBackdropIn {
   from {
     opacity: 0;

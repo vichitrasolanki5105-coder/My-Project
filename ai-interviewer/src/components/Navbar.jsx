@@ -3,6 +3,7 @@ import {
   Bot,
   ArrowRight,
   LayoutDashboard,
+  LogOut,
   Menu,
   X,
 } from "lucide-react";
@@ -16,9 +17,15 @@ const NAV_LINKS = [
 
 /**
  * Responsive sticky SaaS navbar with brand logo, section links,
- * Dashboard shortcut, Login, and Get Started actions.
+ * Dashboard shortcut, and authenticated session controls.
  */
-export default function Navbar({ onOpenDashboard, onOpenLogin, onOpenSignup }) {
+export default function Navbar({
+  user,
+  onOpenDashboard,
+  onOpenLogin,
+  onOpenSignup,
+  onLogout,
+}) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
@@ -64,22 +71,35 @@ export default function Navbar({ onOpenDashboard, onOpenLogin, onOpenSignup }) {
             <span>Dashboard</span>
           </button>
 
-          <button
-            type="button"
-            className="login-btn"
-            onClick={onOpenLogin}
-          >
-            Login
-          </button>
+          {user ? (
+            <button
+              type="button"
+              className="login-btn"
+              onClick={onLogout}
+            >
+              <LogOut size={15} />
+              <span>Logout</span>
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="login-btn"
+                onClick={onOpenLogin}
+              >
+                Login
+              </button>
 
-          <button
-            type="button"
-            className="get-started-btn"
-            onClick={onOpenSignup}
-          >
-            <span>Get Started</span>
-            <ArrowRight size={16} />
-          </button>
+              <button
+                type="button"
+                className="get-started-btn"
+                onClick={onOpenSignup}
+              >
+                <span>Get Started</span>
+                <ArrowRight size={16} />
+              </button>
+            </>
+          )}
         </div>
 
         <button
@@ -121,28 +141,44 @@ export default function Navbar({ onOpenDashboard, onOpenLogin, onOpenSignup }) {
               <span>Dashboard</span>
             </button>
 
-            <button
-              type="button"
-              className="login-btn mobile-full-btn"
-              onClick={() => {
-                setMobileOpen(false);
-                onOpenLogin();
-              }}
-            >
-              Login
-            </button>
+            {user ? (
+              <button
+                type="button"
+                className="login-btn mobile-full-btn"
+                onClick={() => {
+                  setMobileOpen(false);
+                  onLogout();
+                }}
+              >
+                <LogOut size={15} />
+                <span>Logout ({user.name})</span>
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="login-btn mobile-full-btn"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    onOpenLogin();
+                  }}
+                >
+                  Login
+                </button>
 
-            <button
-              type="button"
-              className="get-started-btn mobile-full-btn"
-              onClick={() => {
-                setMobileOpen(false);
-                onOpenSignup();
-              }}
-            >
-              <span>Get Started</span>
-              <ArrowRight size={16} />
-            </button>
+                <button
+                  type="button"
+                  className="get-started-btn mobile-full-btn"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    onOpenSignup();
+                  }}
+                >
+                  <span>Get Started</span>
+                  <ArrowRight size={16} />
+                </button>
+              </>
+            )}
           </div>
         </div>
       )}

@@ -732,3 +732,22 @@
     font-size: 40px;
   }
 }
+
+.interview-error-banner {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 14px;
+  margin-top: 18px;
+  border-radius: 10px;
+  background: rgba(244, 63, 94, 0.14);
+  border: 1px solid rgba(244, 63, 94, 0.35);
+  color: #fecdd3;
+  font-size: 13.5px;
+}
+
+.next-btn:disabled,
+.previous-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

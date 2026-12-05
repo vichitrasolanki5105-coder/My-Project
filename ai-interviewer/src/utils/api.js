@@ -1,0 +1,128 @@
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL || "http://localhost:5000/api"
+).replace(/\/$/, "");
+
+const TOKEN_KEY = "interviewAI_token";
+const USER_KEY = "interviewAI_user";
+
+export function getAuthToken() {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function getStoredUser() {
+  try {
+    const raw = localStorage.getItem(USER_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthSession(token, user) {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function clearAuthSession() {
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    sessionStorage.removeItem("interviewAI_view");
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+async function apiRequest(endpoint, { method = "GET", body, auth = true } = {}) {
+  const headers = {
+    "Content-Type": "application/json",
+  };
+
+  if (auth) {
+    const token = getAuthToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  }
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    const err = new Error(
+      "Unable to reach the server. Please make sure the backend is running."
+    );
+    err.status = 0;
+    throw err;
+  }
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    const err = new Error(data.message || `Request failed (${response.status})`);
+    err.status = response.status;
+    throw err;
+  }
+
+  return data;
+}
+
+export function signupApi({ name, email, password }) {
+  return apiRequest("/auth/signup", {
+    method: "POST",
+    body: { name, email, password },
+    auth: false,
+  });
+}
+
+export function loginApi({ email, password }) {
+  return apiRequest("/auth/login", {
+    method: "POST",
+    body: { email, password },
+    auth: false,
+  });
+}
+
+export function getMeApi() {
+  return apiRequest("/auth/me", { method: "GET", auth: true });
+}
+
+export function setupInterviewApi({ role, type, difficulty, questions }) {
+  return apiRequest("/interviews/setup", {
+    method: "POST",
+    body: { role, type, difficulty, questions },
+    auth: true,
+  });
+}
+
+export function saveInterviewApi(payload) {
+  return apiRequest("/interviews", {
+    method: "POST",
+    body: payload,
+    auth: true,
+  });
+}
+
+export function getDashboardApi() {
+  return apiRequest("/interviews/dashboard", { method: "GET", auth: true });
+}
+
+export function getInterviewsApi() {
+  return apiRequest("/interviews", { method: "GET", auth: true });
+}
+
+export function deleteInterviewApi(id) {
+  return apiRequest(`/interviews/${id}`, { method: "DELETE", auth: true });
+}

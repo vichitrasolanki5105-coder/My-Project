@@ -9,6 +9,7 @@ import {
   X,
   ArrowRight,
   CheckCircle2,
+  AlertCircle,
   Brain,
   Sparkles,
   TrendingUp,
@@ -77,32 +78,39 @@ function LinkedInIcon() {
 }
 
 /**
- * Animated two-panel Sign In / Sign Up card modal featuring a live AI showcase
- * card, smooth tab transitions, labeled inputs, and social auth shortcuts.
+ * Animated two-panel Sign In / Sign Up card modal connected to backend JWT auth.
  */
 export default function AuthModal({
   authPage,
   formData,
   showPassword,
+  authLoading,
+  authError,
   onTogglePassword,
   onChange,
   onSubmit,
   onClose,
   onSwitchToLogin,
   onSwitchToSignup,
-  onSocialAuth,
 }) {
   const [resetSent, setResetSent] = useState(false);
+  const [socialNotice, setSocialNotice] = useState("");
 
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !authLoading) onClose();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  }, [onClose, authLoading]);
 
   const isSignup = authPage === "signup";
+
+  const handleSocialClick = (provider) => {
+    setSocialNotice(
+      `${provider} OAuth is not configured yet. Please sign in or sign up with email and password.`
+    );
+  };
 
   return (
     <div
@@ -110,7 +118,9 @@ export default function AuthModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
-      onClick={onClose}
+      onClick={() => {
+        if (!authLoading) onClose();
+      }}
     >
       <div
         className="auth-modal auth-modal-split"
@@ -120,6 +130,7 @@ export default function AuthModal({
           type="button"
           className="auth-close"
           aria-label="Close authentication modal"
+          disabled={authLoading}
           onClick={onClose}
         >
           <X size={18} />
@@ -195,9 +206,11 @@ export default function AuthModal({
               type="button"
               role="tab"
               aria-selected={!isSignup}
+              disabled={authLoading}
               className={`auth-mode-tab ${!isSignup ? "is-active" : ""}`}
               onClick={() => {
                 setResetSent(false);
+                setSocialNotice("");
                 onSwitchToLogin();
               }}
             >
@@ -207,9 +220,11 @@ export default function AuthModal({
               type="button"
               role="tab"
               aria-selected={isSignup}
+              disabled={authLoading}
               className={`auth-mode-tab ${isSignup ? "is-active" : ""}`}
               onClick={() => {
                 setResetSent(false);
+                setSocialNotice("");
                 onSwitchToSignup();
               }}
             >
@@ -230,6 +245,13 @@ export default function AuthModal({
               </p>
             </div>
 
+            {authError && (
+              <div className="auth-error-banner" role="alert">
+                <AlertCircle size={16} />
+                <span>{authError}</span>
+              </div>
+            )}
+
             <form className="auth-form" onSubmit={onSubmit}>
               {isSignup && (
                 <div className="auth-field">
@@ -243,6 +265,7 @@ export default function AuthModal({
                       placeholder="Enter your full name"
                       value={formData.name}
                       onChange={onChange}
+                      disabled={authLoading}
                       required
                     />
                   </div>
@@ -260,6 +283,7 @@ export default function AuthModal({
                     placeholder="Enter your email"
                     value={formData.email}
                     onChange={onChange}
+                    disabled={authLoading}
                     required
                   />
                 </div>
@@ -274,10 +298,13 @@ export default function AuthModal({
                     type={showPassword ? "text" : "password"}
                     name="password"
                     placeholder={
-                      isSignup ? "Create a password" : "Enter your password"
+                      isSignup
+                        ? "Create a password (min 6 chars)"
+                        : "Enter your password"
                     }
                     value={formData.password}
                     onChange={onChange}
+                    disabled={authLoading}
                     required
                   />
                   <button
@@ -296,7 +323,7 @@ export default function AuthModal({
                   {resetSent ? (
                     <span className="auth-reset-msg">
                       <CheckCircle2 size={14} />
-                      Reset instructions sent if an account exists.
+                      Contact support or create a new account to reset access.
                     </span>
                   ) : (
                     <button
@@ -310,8 +337,20 @@ export default function AuthModal({
                 </div>
               )}
 
-              <button type="submit" className="auth-submit">
-                <span>{isSignup ? "Sign Up" : "Sign In"}</span>
+              <button
+                type="submit"
+                className="auth-submit"
+                disabled={authLoading}
+              >
+                <span>
+                  {authLoading
+                    ? isSignup
+                      ? "Creating Account..."
+                      : "Signing In..."
+                    : isSignup
+                    ? "Sign Up"
+                    : "Sign In"}
+                </span>
                 <ArrowRight size={17} />
               </button>
             </form>
@@ -325,7 +364,8 @@ export default function AuthModal({
                 type="button"
                 className="auth-social-btn"
                 aria-label="Continue with Google"
-                onClick={() => onSocialAuth("Google")}
+                disabled={authLoading}
+                onClick={() => handleSocialClick("Google")}
               >
                 <GoogleIcon />
               </button>
@@ -333,7 +373,8 @@ export default function AuthModal({
                 type="button"
                 className="auth-social-btn"
                 aria-label="Continue with GitHub"
-                onClick={() => onSocialAuth("GitHub")}
+                disabled={authLoading}
+                onClick={() => handleSocialClick("GitHub")}
               >
                 <GitHubIcon />
               </button>
@@ -341,11 +382,16 @@ export default function AuthModal({
                 type="button"
                 className="auth-social-btn"
                 aria-label="Continue with LinkedIn"
-                onClick={() => onSocialAuth("LinkedIn")}
+                disabled={authLoading}
+                onClick={() => handleSocialClick("LinkedIn")}
               >
                 <LinkedInIcon />
               </button>
             </div>
+
+            {socialNotice && (
+              <p className="auth-social-notice">{socialNotice}</p>
+            )}
 
             <div className="auth-switch">
               {isSignup ? (
@@ -353,8 +399,10 @@ export default function AuthModal({
                   Already have an account?{" "}
                   <button
                     type="button"
+                    disabled={authLoading}
                     onClick={() => {
                       setResetSent(false);
+                      setSocialNotice("");
                       onSwitchToLogin();
                     }}
                   >
@@ -366,8 +414,10 @@ export default function AuthModal({
                   Don&apos;t have an account?{" "}
                   <button
                     type="button"
+                    disabled={authLoading}
                     onClick={() => {
                       setResetSent(false);
+                      setSocialNotice("");
                       onSwitchToSignup();
                     }}
                   >

@@ -710,3 +710,110 @@
     justify-content: center;
   }
 }
+
+/* ================= LIVE SESSION & ACTIONS ================= */
+
+.profile-dropdown-meta {
+  padding: 8px 12px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  margin-bottom: 4px;
+}
+
+.profile-dropdown-meta strong {
+  display: block;
+  font-size: 13px;
+  color: #ffffff;
+}
+
+.profile-dropdown-meta span {
+  display: block;
+  font-size: 11.5px;
+  color: #938eb0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-logout-btn {
+  color: #fda4af !important;
+}
+
+.profile-logout-btn:hover {
+  background: rgba(244, 63, 94, 0.14) !important;
+  color: #fecdd3 !important;
+}
+
+.dashboard-error-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  margin-bottom: 20px;
+  border-radius: 12px;
+  background: rgba(244, 63, 94, 0.12);
+  border: 1px solid rgba(244, 63, 94, 0.35);
+  color: #fecdd3;
+  font-size: 13.5px;
+}
+
+.dashboard-error-banner span {
+  flex: 1;
+}
+
+.dashboard-error-banner button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chart-placeholder {
+  min-height: 190px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 20px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px dashed rgba(168, 85, 247, 0.2);
+  color: #8f89ad;
+  font-size: 13.5px;
+}
+
+.recent-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.recent-delete-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #918baf;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.recent-delete-btn:hover {
+  border-color: rgba(244, 63, 94, 0.45);
+  background: rgba(244, 63, 94, 0.14);
+  color: #fda4af;
+}
+
+.recent-delete-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

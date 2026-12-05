@@ -1,5 +1,4 @@
-import { saveInterviewHistory } from "../utils/interviewHistory";
-import React, { useState } from "react";
+import { useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -12,11 +11,13 @@ import {
   Clock,
   Target,
   TrendingUp,
+  AlertCircle,
 } from "lucide-react";
 
+import { saveInterviewApi } from "../utils/api";
 import "./InterviewPage.css";
 
-const technicalQuestions = [
+const fallbackTechnicalQuestions = [
   "Tell me about yourself and your technical background.",
   "What is the difference between Java and JavaScript?",
   "Explain the concept of Object-Oriented Programming.",
@@ -29,34 +30,43 @@ const technicalQuestions = [
   "How do you debug a programming problem?",
 ];
 
-const hrQuestions = [
+const fallbackHrQuestions = [
   "Tell me about yourself.",
-  "Why do you want to join our company?",
-  "What are your strengths?",
-  "What is one weakness you are working on?",
-  "Where do you see yourself in five years?",
+  "What are your biggest strengths and weaknesses?",
   "Why should we hire you?",
-  "Tell me about a challenging situation you faced.",
-  "How do you handle pressure?",
+  "Describe a challenging situation and how you handled it.",
+  "How do you handle pressure and tight deadlines?",
+  "Where do you see yourself in the next 3 years?",
   "Are you comfortable working in a team?",
+  "What motivates you to perform well?",
+  "Tell me about a mistake you made and what you learned from it.",
   "Do you have any questions for us?",
 ];
 
 function evaluateAnswer(answer) {
   const text = answer.trim();
-  const words = text.split(/\s+/).filter(Boolean);
+  if (!text) {
+    return {
+      score: 0,
+      wordCount: 0,
+      feedback: "No answer was provided for this question.",
+      strengths: [],
+      improvements: [
+        "Write a clear explanation in your own words.",
+        "Include an example to support your answer.",
+      ],
+    };
+  }
+
+  const words = text.split(/\s+/);
   const wordCount = words.length;
 
-  let score = 0;
-
-  if (wordCount >= 10) score += 20;
+  let score = 30;
+  if (wordCount >= 10) score += 15;
   if (wordCount >= 25) score += 20;
-  if (wordCount >= 40) score += 20;
-  if (wordCount >= 60) score += 20;
+  if (wordCount >= 40) score += 15;
 
-  const hasExample =
-    /example|for instance|such as|for example|e\.g\./i.test(text);
-
+  const hasExample = /example|for example|such as|like/i.test(text);
   const hasExplanation =
     /because|therefore|which|where|when|this means|it helps/i.test(text);
 
@@ -65,9 +75,9 @@ function evaluateAnswer(answer) {
 
   score = Math.min(score, 100);
 
-  let feedback = "";
-  let strengths = [];
-  let improvements = [];
+  let feedback;
+  const strengths = [];
+  const improvements = [];
 
   if (wordCount < 10) {
     feedback =
@@ -114,72 +124,37 @@ function evaluateAnswer(answer) {
   };
 }
 
-function InterviewPage({ details, onBack }) {
+function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   const role = details?.role || "Software Developer";
   const type = details?.type || "Technical";
   const difficulty = details?.difficulty || "Medium";
 
-  const selectedCount =
-    Number(details?.questionCount || details?.questions || 5);
+  const selectedCount = Number(
+    details?.questionCount || details?.questions || 5
+  );
 
-  const questionList =
-    type.toLowerCase() === "hr"
-      ? hrQuestions
-      : technicalQuestions;
+  const backendList =
+    Array.isArray(details?.questionList) && details.questionList.length > 0
+      ? details.questionList
+      : type.toLowerCase() === "hr"
+      ? fallbackHrQuestions
+      : fallbackTechnicalQuestions;
 
   const totalQuestions = Math.min(
     Math.max(selectedCount, 1),
-    questionList.length
+    backendList.length
   );
 
-  const questions = questionList.slice(0, totalQuestions);
+  const questions = backendList.slice(0, totalQuestions);
 
   const [currentQuestion, setCurrentQuestion] = useState(0);
-  const [answers, setAnswers] = useState(
-    Array(totalQuestions).fill("")
-  );
+  const [answers, setAnswers] = useState(Array(totalQuestions).fill(""));
   const [finished, setFinished] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [validationError, setValidationError] = useState("");
 
-  const currentAnswer = answers[currentQuestion];
-
-  const handleAnswerChange = (e) => {
-    const updatedAnswers = [...answers];
-    updatedAnswers[currentQuestion] = e.target.value;
-    setAnswers(updatedAnswers);
-  };
-
-  const handleNext = () => {
-  if (!currentAnswer.trim()) {
-    alert("Please write your answer before continuing.");
-    return;
-  }
-
-  if (currentQuestion < totalQuestions - 1) {
-    setCurrentQuestion((prev) => prev + 1);
-  } else {
-    saveInterviewHistory({
-      role: role,
-      type: type,
-      difficulty: difficulty,
-      score: averageScore,
-      totalQuestions: totalQuestions,
-    });
-
-    setFinished(true);
-  }
-};
-
-  const handlePrevious = () => {
-    if (currentQuestion > 0) {
-      setCurrentQuestion((prev) => prev - 1);
-    }
-  };
-
-  const handleRestart = () => {
-    setAnswers(Array(totalQuestions).fill(""));
-    setCurrentQuestion(0);
-    setFinished(false);
-  };
+  const currentAnswer = answers[currentQuestion] || "";
 
   const results = answers.map((answer, index) => ({
     question: questions[index],
@@ -187,14 +162,8 @@ function InterviewPage({ details, onBack }) {
     ...evaluateAnswer(answer),
   }));
 
-  const totalScore = results.reduce(
-    (sum, result) => sum + result.score,
-    0
-  );
-
-  const averageScore = Math.round(
-    totalScore / totalQuestions
-  );
+  const totalScore = results.reduce((sum, result) => sum + result.score, 0);
+  const averageScore = Math.round(totalScore / totalQuestions);
 
   const getPerformance = () => {
     if (averageScore >= 80) return "Excellent";
@@ -203,8 +172,68 @@ function InterviewPage({ details, onBack }) {
     return "Keep Practicing";
   };
 
-  const progress =
-    ((currentQuestion + 1) / totalQuestions) * 100;
+  const handleAnswerChange = (e) => {
+    if (validationError) setValidationError("");
+    const updatedAnswers = [...answers];
+    updatedAnswers[currentQuestion] = e.target.value;
+    setAnswers(updatedAnswers);
+  };
+
+  const handleNext = async () => {
+    if (!currentAnswer.trim()) {
+      setValidationError("Please write your answer before continuing.");
+      return;
+    }
+
+    setValidationError("");
+
+    if (currentQuestion < totalQuestions - 1) {
+      setCurrentQuestion((prev) => prev + 1);
+      return;
+    }
+
+    setSaving(true);
+    setSaveError("");
+    try {
+      await saveInterviewApi({
+        role,
+        type,
+        difficulty,
+        totalQuestions,
+        score: averageScore,
+        performance: getPerformance(),
+        responses: results,
+      });
+      setFinished(true);
+    } catch (err) {
+      if (err.status === 401 && onAuthExpired) {
+        onAuthExpired();
+        return;
+      }
+      setSaveError(
+        err.message || "Failed to save your interview results. Please try again."
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handlePrevious = () => {
+    setValidationError("");
+    if (currentQuestion > 0) {
+      setCurrentQuestion((prev) => prev - 1);
+    }
+  };
+
+  const handleRestart = () => {
+    setAnswers(Array(totalQuestions).fill(""));
+    setCurrentQuestion(0);
+    setSaveError("");
+    setValidationError("");
+    setFinished(false);
+  };
+
+  const progress = ((currentQuestion + 1) / totalQuestions) * 100;
 
   // Result Screen
   if (finished) {
@@ -217,31 +246,25 @@ function InterviewPage({ details, onBack }) {
             </div>
 
             <span className="result-label">
-              INTERVIEW COMPLETED
+              INTERVIEW COMPLETED • SAVED TO ACCOUNT
             </span>
 
             <h1>
               Your Interview <span>Results</span>
             </h1>
 
-            <p>
-              Great job completing your practice interview!
-            </p>
+            <p>Great job completing your practice interview!</p>
           </div>
 
           <div className="result-score-card">
             <div className="score-circle">
-              <span className="score-number">
-                {averageScore}
-              </span>
+              <span className="score-number">{averageScore}</span>
               <span className="score-total">/100</span>
             </div>
 
             <h2>{getPerformance()}</h2>
 
-            <p>
-              Your average practice score
-            </p>
+            <p>Your average practice score</p>
           </div>
 
           <div className="result-stats">
@@ -279,25 +302,16 @@ function InterviewPage({ details, onBack }) {
 
               <div>
                 <h2>Answer Feedback</h2>
-                <p>
-                  Review your answers and improvement areas.
-                </p>
+                <p>Review your answers and improvement areas.</p>
               </div>
             </div>
 
             {results.map((result, index) => (
-              <div
-                className="answer-result-card"
-                key={index}
-              >
+              <div className="answer-result-card" key={index}>
                 <div className="answer-result-top">
-                  <span>
-                    Question {index + 1}
-                  </span>
+                  <span>Question {index + 1}</span>
 
-                  <span className="answer-score">
-                    {result.score}/100
-                  </span>
+                  <span className="answer-score">{result.score}/100</span>
                 </div>
 
                 <h3>{result.question}</h3>
@@ -314,9 +328,7 @@ function InterviewPage({ details, onBack }) {
                 <div className="your-answer">
                   <h4>Your Answer</h4>
 
-                  <p>
-                    {result.answer || "No answer provided."}
-                  </p>
+                  <p>{result.answer || "No answer provided."}</p>
                 </div>
 
                 <div className="feedback-message">
@@ -329,14 +341,12 @@ function InterviewPage({ details, onBack }) {
                   <div className="feedback-list">
                     <h4>Strengths</h4>
 
-                    {result.strengths.map(
-                      (strength, strengthIndex) => (
-                        <p key={strengthIndex}>
-                          <CheckCircle size={15} />
-                          {strength}
-                        </p>
-                      )
-                    )}
+                    {result.strengths.map((strength, strengthIndex) => (
+                      <p key={strengthIndex}>
+                        <CheckCircle size={15} />
+                        {strength}
+                      </p>
+                    ))}
                   </div>
                 )}
 
@@ -360,6 +370,7 @@ function InterviewPage({ details, onBack }) {
 
           <div className="result-actions">
             <button
+              type="button"
               className="result-secondary-btn"
               onClick={handleRestart}
             >
@@ -368,18 +379,25 @@ function InterviewPage({ details, onBack }) {
             </button>
 
             <button
-              className="result-primary-btn"
+              type="button"
+              className="result-secondary-btn"
               onClick={onBack}
             >
-              <LayoutDashboard size={18} />
+              <ArrowLeft size={18} />
               Back to Setup
             </button>
-          </div>
 
-          <p className="evaluation-note">
-            This is a demo evaluation based on answer length
-            and structure. It is not an AI-generated assessment.
-          </p>
+            {onDashboard && (
+              <button
+                type="button"
+                className="result-primary-btn"
+                onClick={onDashboard}
+              >
+                <LayoutDashboard size={18} />
+                View Dashboard
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -391,7 +409,9 @@ function InterviewPage({ details, onBack }) {
       <div className="interview-container">
         <div className="interview-topbar">
           <button
+            type="button"
             className="back-button"
+            disabled={saving}
             onClick={onBack}
           >
             <ArrowLeft size={18} />
@@ -403,9 +423,7 @@ function InterviewPage({ details, onBack }) {
             InterviewAI
           </div>
 
-          <div className="interview-tag">
-            Practice Mode
-          </div>
+          <div className="interview-tag">Practice Mode</div>
         </div>
 
         <div className="interview-info">
@@ -453,20 +471,19 @@ function InterviewPage({ details, onBack }) {
           <h1>{questions[currentQuestion]}</h1>
 
           <p className="question-description">
-            Take your time and explain your answer clearly.
-            Try to include examples where possible.
+            Take your time and explain your answer clearly. Try to include
+            examples where possible.
           </p>
 
           <div className="answer-input-area">
-            <label htmlFor="answer">
-              Your Answer
-            </label>
+            <label htmlFor="answer">Your Answer</label>
 
             <textarea
               id="answer"
               value={currentAnswer}
               onChange={handleAnswerChange}
               placeholder="Type your answer here..."
+              disabled={saving}
               rows={8}
             />
 
@@ -485,21 +502,33 @@ function InterviewPage({ details, onBack }) {
             </div>
           </div>
 
+          {(validationError || saveError) && (
+            <div className="interview-error-banner" role="alert">
+              <AlertCircle size={16} />
+              <span>{validationError || saveError}</span>
+            </div>
+          )}
+
           <div className="question-actions">
             <button
+              type="button"
               className="previous-btn"
               onClick={handlePrevious}
-              disabled={currentQuestion === 0}
+              disabled={currentQuestion === 0 || saving}
             >
               <ArrowLeft size={18} />
               Previous
             </button>
 
             <button
+              type="button"
               className="next-btn"
+              disabled={saving}
               onClick={handleNext}
             >
-              {currentQuestion === totalQuestions - 1
+              {saving
+                ? "Saving Interview..."
+                : currentQuestion === totalQuestions - 1
                 ? "Finish Interview"
                 : "Next Question"}
 
@@ -511,9 +540,7 @@ function InterviewPage({ details, onBack }) {
         <div className="interview-bottom-note">
           <Sparkles size={16} />
 
-          <span>
-            Practice makes progress. Keep improving!
-          </span>
+          <span>Practice makes progress. Keep improving!</span>
         </div>
       </div>
     </div>

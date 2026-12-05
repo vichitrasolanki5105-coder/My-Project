@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Bot,
   ArrowRight,
@@ -15,12 +15,35 @@ import FeaturesSection from "./components/FeaturesSection";
 import HowItWorksSection from "./components/HowItWorksSection";
 import PricingSection from "./components/PricingSection";
 import AuthModal from "./components/AuthModal";
+import {
+  getAuthToken,
+  getStoredUser,
+  setAuthSession,
+  clearAuthSession,
+  signupApi,
+  loginApi,
+  getMeApi,
+} from "./utils/api";
 
 function App() {
+  const [user, setUser] = useState(() =>
+    getAuthToken() ? getStoredUser() : null
+  );
   const [authPage, setAuthPage] = useState(null);
   const [showPassword, setShowPassword] = useState(false);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState("");
 
-  const [showDashboard, setShowDashboard] = useState(false);
+  const [showDashboard, setShowDashboard] = useState(() => {
+    try {
+      return (
+        Boolean(getAuthToken()) &&
+        sessionStorage.getItem("interviewAI_view") === "dashboard"
+      );
+    } catch {
+      return false;
+    }
+  });
   const [showSetup, setShowSetup] = useState(false);
   const [showInterview, setShowInterview] = useState(false);
 
@@ -32,6 +55,38 @@ function App() {
     password: "",
   });
 
+  const handleLogout = useCallback(() => {
+    clearAuthSession();
+    setUser(null);
+    setShowInterview(false);
+    setShowSetup(false);
+    setShowDashboard(false);
+    setInterviewDetails(null);
+  }, []);
+
+  // Verify existing JWT token on initial page load / refresh
+  useEffect(() => {
+    const token = getAuthToken();
+    if (!token) return undefined;
+
+    let active = true;
+    getMeApi()
+      .then((data) => {
+        if (!active) return;
+        setUser(data.user);
+        setAuthSession(token, data.user);
+      })
+      .catch(() => {
+        if (!active) return;
+        handleLogout();
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [handleLogout]);
+
+  // Scroll-reveal observer for homepage sections
   useEffect(() => {
     if (showDashboard || showSetup || showInterview) return undefined;
 
@@ -39,6 +94,7 @@ function App() {
     if (!sections.length) return undefined;
 
     const reducedMotion =
+      typeof window !== "undefined" &&
       window.matchMedia &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -60,11 +116,33 @@ function App() {
     );
 
     sections.forEach((section) => observer.observe(section));
-
     return () => observer.disconnect();
   }, [showDashboard, showSetup, showInterview]);
 
-  const openLogin = () => {
+  const navigateToDashboard = () => {
+    try {
+      sessionStorage.setItem("interviewAI_view", "dashboard");
+    } catch {
+      // Ignore storage errors
+    }
+    setShowInterview(false);
+    setShowSetup(false);
+    setShowDashboard(true);
+  };
+
+  const navigateToHome = () => {
+    try {
+      sessionStorage.setItem("interviewAI_view", "home");
+    } catch {
+      // Ignore storage errors
+    }
+    setShowInterview(false);
+    setShowSetup(false);
+    setShowDashboard(false);
+  };
+
+  const openLogin = (message = "") => {
+    setAuthError(typeof message === "string" ? message : "");
     setAuthPage("login");
     setFormData({
       name: "",
@@ -74,6 +152,7 @@ function App() {
   };
 
   const openSignup = () => {
+    setAuthError("");
     setAuthPage("signup");
     setFormData({
       name: "",
@@ -83,11 +162,14 @@ function App() {
   };
 
   const closeAuth = () => {
+    if (authLoading) return;
+    setAuthError("");
     setAuthPage(null);
   };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    if (authError) setAuthError("");
 
     setFormData((prevData) => ({
       ...prevData,
@@ -95,86 +177,67 @@ function App() {
     }));
   };
 
-  // REAL SIGNUP AND LOGIN API
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setAuthError("");
 
-    if (!formData.email || !formData.password) {
-      alert("Please fill all required fields.");
+    const trimmedEmail = formData.email.trim();
+    const trimmedName = formData.name.trim();
+
+    if (!trimmedEmail || !formData.password) {
+      setAuthError("Please fill in all required fields.");
       return;
     }
 
-    if (authPage === "signup" && !formData.name.trim()) {
-      alert("Please enter your name.");
-      return;
-    }
-
-    try {
-      const endpoint =
-        authPage === "signup"
-          ? "http://localhost:5000/api/auth/signup"
-          : "http://localhost:5000/api/auth/login";
-
-      const requestData =
-        authPage === "signup"
-          ? {
-              name: formData.name.trim(),
-              email: formData.email.trim().toLowerCase(),
-              password: formData.password,
-            }
-          : {
-              email: formData.email.trim().toLowerCase(),
-              password: formData.password,
-            };
-
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(requestData),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        alert(data.message || "Authentication failed.");
+    if (authPage === "signup") {
+      if (!trimmedName) {
+        setAuthError("Please enter your full name.");
         return;
       }
-
-      // Save login information for this browser session
-      sessionStorage.setItem("token", data.token);
-      sessionStorage.setItem("user", JSON.stringify(data.user));
-
-      setFormData({
-        name: data.user.name,
-        email: data.user.email,
-        password: "",
-      });
-
-      setAuthPage(null);
-      setShowDashboard(true);
-
-      alert(data.message);
-
-    } catch (error) {
-      console.error("Authentication Error:", error);
-
-      alert(
-        "Backend connection failed. Please check whether your backend server is running."
-      );
+      if (formData.password.length < 6) {
+        setAuthError("Password must be at least 6 characters.");
+        return;
+      }
     }
-  };
 
-  const handleSocialAuth = () => {
-    alert("Google and social login will be connected separately.");
+    setAuthLoading(true);
+    try {
+      const response =
+        authPage === "signup"
+          ? await signupApi({
+              name: trimmedName,
+              email: trimmedEmail,
+              password: formData.password,
+            })
+          : await loginApi({
+              email: trimmedEmail,
+              password: formData.password,
+            });
+
+      setAuthSession(response.token, response.user);
+      setUser(response.user);
+      setAuthPage(null);
+      navigateToDashboard();
+    } catch (error) {
+      setAuthError(error.message || "Authentication failed. Please try again.");
+    } finally {
+      setAuthLoading(false);
+    }
   };
 
   const handleOpenDashboard = () => {
-    setShowDashboard(true);
+    if (!user || !getAuthToken()) {
+      openLogin("Please sign in to access your personal dashboard.");
+      return;
+    }
+    navigateToDashboard();
   };
 
   const handleStartSetup = () => {
+    if (!user || !getAuthToken()) {
+      openLogin("Please sign in to start an interview.");
+      return;
+    }
     setShowDashboard(false);
     setShowSetup(true);
   };
@@ -191,40 +254,39 @@ function App() {
   };
 
   const handleBackToDashboard = () => {
-    setShowSetup(false);
-    setShowDashboard(true);
+    navigateToDashboard();
   };
 
   // Interview Page
-  if (showInterview) {
+  if (showInterview && user) {
     return (
       <InterviewPage
         details={interviewDetails}
         onBack={handleBackToSetup}
+        onDashboard={handleBackToDashboard}
+        onAuthExpired={handleLogout}
       />
     );
   }
 
   // Interview Setup Page
-  if (showSetup) {
+  if (showSetup && user) {
     return (
       <InterviewSetup
         onBack={handleBackToDashboard}
         onStart={handleStartInterview}
+        onAuthExpired={handleLogout}
       />
     );
   }
 
   // Dashboard Page
-  if (showDashboard) {
+  if (showDashboard && user) {
     return (
       <Dashboard
-        userName={
-          formData.name ||
-          formData.email?.split("@")[0] ||
-          "Candidate"
-        }
-        onBackHome={() => setShowDashboard(false)}
+        user={user}
+        onBackHome={navigateToHome}
+        onLogout={handleLogout}
         onStartInterview={handleStartSetup}
       />
     );
@@ -234,27 +296,29 @@ function App() {
   return (
     <div className="website">
       <Navbar
+        user={user}
         onOpenDashboard={handleOpenDashboard}
-        onOpenLogin={openLogin}
+        onOpenLogin={() => openLogin("")}
         onOpenSignup={openSignup}
+        onLogout={handleLogout}
       />
 
       <main>
         <HeroCarousel
-          onOpenSignup={openSignup}
+          onOpenSignup={user ? handleStartSetup : openSignup}
           onOpenDashboard={handleOpenDashboard}
         />
 
         <FeaturesSection />
 
-        <HowItWorksSection onGetStarted={openSignup} />
+        <HowItWorksSection onGetStarted={user ? handleStartSetup : openSignup} />
 
-        <PricingSection onSelectPlan={openSignup} />
+        <PricingSection onSelectPlan={user ? handleStartSetup : openSignup} />
 
+        {/* Bottom CTA Section */}
         <section className="cta-section reveal-section">
           <div className="cta-card">
             <div className="cta-glow" aria-hidden="true" />
-
             <span className="section-pill">
               <Sparkles size={14} />
               READY TO LEVEL UP?
@@ -262,9 +326,7 @@ function App() {
 
             <h2>
               Start Practicing With Your{" "}
-              <span className="gradient-text">
-                Personal AI Coach
-              </span>
+              <span className="gradient-text">Personal AI Coach</span>
             </h2>
 
             <p>
@@ -277,9 +339,9 @@ function App() {
               <button
                 type="button"
                 className="primary-btn"
-                onClick={openSignup}
+                onClick={user ? handleStartSetup : openSignup}
               >
-                <span>Get Started for Free</span>
+                <span>{user ? "Start New Interview" : "Get Started for Free"}</span>
                 <ArrowRight size={18} />
               </button>
 
@@ -295,13 +357,13 @@ function App() {
         </section>
       </main>
 
+      {/* Footer */}
       <footer className="footer">
         <div className="footer-inner">
           <a href="#home" className="logo">
             <div className="logo-icon">
               <Bot size={20} />
             </div>
-
             <span>
               AI <span className="logo-highlight">Interviewer</span>
             </span>
@@ -320,20 +382,20 @@ function App() {
         </div>
       </footer>
 
+      {/* Login / Signup Modal */}
       {authPage && (
         <AuthModal
           authPage={authPage}
           formData={formData}
           showPassword={showPassword}
-          onTogglePassword={() =>
-            setShowPassword((prev) => !prev)
-          }
+          authLoading={authLoading}
+          authError={authError}
+          onTogglePassword={() => setShowPassword((prev) => !prev)}
           onChange={handleChange}
           onSubmit={handleSubmit}
           onClose={closeAuth}
-          onSwitchToLogin={openLogin}
+          onSwitchToLogin={() => openLogin("")}
           onSwitchToSignup={openSignup}
-          onSocialAuth={handleSocialAuth}
         />
       )}
     </div>
