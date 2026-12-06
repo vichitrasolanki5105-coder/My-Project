@@ -15,7 +15,6 @@ import FeaturesSection from "./components/FeaturesSection";
 import HowItWorksSection from "./components/HowItWorksSection";
 import PricingSection from "./components/PricingSection";
 import AuthModal from "./components/AuthModal";
-
 import {
   getAuthToken,
   getStoredUser,
@@ -30,16 +29,10 @@ function App() {
   const [user, setUser] = useState(() =>
     getAuthToken() ? getStoredUser() : null
   );
-
   const [authPage, setAuthPage] = useState(null);
   const [showPassword, setShowPassword] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState("");
-
-  // Verify token before displaying protected pages
-  const [authChecking, setAuthChecking] = useState(
-    () => Boolean(getAuthToken())
-  );
 
   const [showDashboard, setShowDashboard] = useState(() => {
     try {
@@ -51,7 +44,6 @@ function App() {
       return false;
     }
   });
-
   const [showSetup, setShowSetup] = useState(false);
   const [showInterview, setShowInterview] = useState(false);
 
@@ -63,52 +55,30 @@ function App() {
     password: "",
   });
 
-  // LOGOUT
   const handleLogout = useCallback(() => {
     clearAuthSession();
-
-    try {
-      sessionStorage.removeItem("interviewAI_view");
-    } catch {
-      // Ignore storage errors
-    }
-
     setUser(null);
-    setAuthPage(null);
-    setAuthError("");
     setShowInterview(false);
     setShowSetup(false);
     setShowDashboard(false);
     setInterviewDetails(null);
   }, []);
 
-  // VERIFY JWT TOKEN ON PAGE LOAD / REFRESH
+  // Verify existing JWT token on initial page load / refresh
   useEffect(() => {
     const token = getAuthToken();
-
-    if (!token) {
-      setAuthChecking(false);
-      return undefined;
-    }
+    if (!token) return undefined;
 
     let active = true;
-
     getMeApi()
       .then((data) => {
         if (!active) return;
-
         setUser(data.user);
         setAuthSession(token, data.user);
       })
       .catch(() => {
         if (!active) return;
-
         handleLogout();
-      })
-      .finally(() => {
-        if (active) {
-          setAuthChecking(false);
-        }
       });
 
     return () => {
@@ -116,12 +86,11 @@ function App() {
     };
   }, [handleLogout]);
 
-  // SCROLL REVEAL OBSERVER
+  // Scroll-reveal observer for homepage sections
   useEffect(() => {
     if (showDashboard || showSetup || showInterview) return undefined;
 
     const sections = document.querySelectorAll(".reveal-section");
-
     if (!sections.length) return undefined;
 
     const reducedMotion =
@@ -130,10 +99,7 @@ function App() {
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     if (reducedMotion || typeof IntersectionObserver === "undefined") {
-      sections.forEach((section) =>
-        section.classList.add("is-visible")
-      );
-
+      sections.forEach((section) => section.classList.add("is-visible"));
       return undefined;
     }
 
@@ -150,47 +116,34 @@ function App() {
     );
 
     sections.forEach((section) => observer.observe(section));
-
     return () => observer.disconnect();
   }, [showDashboard, showSetup, showInterview]);
 
-  // NAVIGATE TO DASHBOARD
   const navigateToDashboard = () => {
-    if (!user && !getAuthToken()) {
-      openLogin("Please sign in to access your dashboard.");
-      return;
-    }
-
     try {
       sessionStorage.setItem("interviewAI_view", "dashboard");
     } catch {
       // Ignore storage errors
     }
-
     setShowInterview(false);
     setShowSetup(false);
     setShowDashboard(true);
   };
 
-  // NAVIGATE TO HOME
   const navigateToHome = () => {
     try {
       sessionStorage.setItem("interviewAI_view", "home");
     } catch {
       // Ignore storage errors
     }
-
     setShowInterview(false);
     setShowSetup(false);
     setShowDashboard(false);
   };
 
-  // OPEN LOGIN
   const openLogin = (message = "") => {
     setAuthError(typeof message === "string" ? message : "");
-
     setAuthPage("login");
-
     setFormData({
       name: "",
       email: "",
@@ -198,11 +151,9 @@ function App() {
     });
   };
 
-  // OPEN SIGNUP
   const openSignup = () => {
     setAuthError("");
     setAuthPage("signup");
-
     setFormData({
       name: "",
       email: "",
@@ -210,18 +161,14 @@ function App() {
     });
   };
 
-  // CLOSE AUTH MODAL
   const closeAuth = () => {
     if (authLoading) return;
-
     setAuthError("");
     setAuthPage(null);
   };
 
-  // FORM CHANGE
   const handleChange = (e) => {
     const { name, value } = e.target;
-
     if (authError) setAuthError("");
 
     setFormData((prevData) => ({
@@ -230,10 +177,8 @@ function App() {
     }));
   };
 
-  // SIGNUP AND LOGIN
   const handleSubmit = async (e) => {
     e.preventDefault();
-
     setAuthError("");
 
     const trimmedEmail = formData.email.trim();
@@ -249,7 +194,6 @@ function App() {
         setAuthError("Please enter your full name.");
         return;
       }
-
       if (formData.password.length < 6) {
         setAuthError("Password must be at least 6 characters.");
         return;
@@ -257,7 +201,6 @@ function App() {
     }
 
     setAuthLoading(true);
-
     try {
       const response =
         authPage === "signup"
@@ -272,85 +215,50 @@ function App() {
             });
 
       setAuthSession(response.token, response.user);
-
       setUser(response.user);
-
-      setFormData({
-        name: response.user.name || "",
-        email: response.user.email || "",
-        password: "",
-      });
-
       setAuthPage(null);
-
       navigateToDashboard();
-
     } catch (error) {
-      setAuthError(
-        error.message || "Authentication failed. Please try again."
-      );
+      setAuthError(error.message || "Authentication failed. Please try again.");
     } finally {
       setAuthLoading(false);
     }
   };
 
-  // OPEN DASHBOARD WITH AUTHENTICATION CHECK
   const handleOpenDashboard = () => {
     if (!user || !getAuthToken()) {
       openLogin("Please sign in to access your personal dashboard.");
       return;
     }
-
     navigateToDashboard();
   };
 
-  // START INTERVIEW SETUP WITH AUTHENTICATION CHECK
   const handleStartSetup = () => {
     if (!user || !getAuthToken()) {
       openLogin("Please sign in to start an interview.");
       return;
     }
-
     setShowDashboard(false);
     setShowSetup(true);
   };
 
-  // START INTERVIEW
   const handleStartInterview = (details) => {
-    if (!user || !getAuthToken()) {
-      handleLogout();
-      openLogin("Please sign in to continue.");
-      return;
-    }
-
     setInterviewDetails(details);
     setShowSetup(false);
     setShowInterview(true);
   };
 
-  // BACK TO SETUP
   const handleBackToSetup = () => {
-    if (!user || !getAuthToken()) {
-      handleLogout();
-      return;
-    }
-
     setShowInterview(false);
     setShowSetup(true);
   };
 
-  // BACK TO DASHBOARD
   const handleBackToDashboard = () => {
     navigateToDashboard();
   };
 
-  // WAIT UNTIL TOKEN VERIFICATION COMPLETES
-  if (authChecking) {
-    return null;
-  }
-
-  // INTERVIEW PAGE
-  if (showInterview && user && getAuthToken()) {
+  // Interview Page
+  if (showInterview && user) {
     return (
       <InterviewPage
         details={interviewDetails}
@@ -361,8 +269,8 @@ function App() {
     );
   }
 
-  // INTERVIEW SETUP PAGE
-  if (showSetup && user && getAuthToken()) {
+  // Interview Setup Page
+  if (showSetup && user) {
     return (
       <InterviewSetup
         onBack={handleBackToDashboard}
@@ -372,8 +280,8 @@ function App() {
     );
   }
 
-  // DASHBOARD PAGE
-  if (showDashboard && user && getAuthToken()) {
+  // Dashboard Page
+  if (showDashboard && user) {
     return (
       <Dashboard
         user={user}
@@ -384,7 +292,7 @@ function App() {
     );
   }
 
-  // LANDING PAGE
+  // Landing Page
   return (
     <div className="website">
       <Navbar
@@ -403,19 +311,14 @@ function App() {
 
         <FeaturesSection />
 
-        <HowItWorksSection
-          onGetStarted={user ? handleStartSetup : openSignup}
-        />
+        <HowItWorksSection onGetStarted={user ? handleStartSetup : openSignup} />
 
-        <PricingSection
-          onSelectPlan={user ? handleStartSetup : openSignup}
-        />
+        <PricingSection onSelectPlan={user ? handleStartSetup : openSignup} />
 
         {/* Bottom CTA Section */}
         <section className="cta-section reveal-section">
           <div className="cta-card">
             <div className="cta-glow" aria-hidden="true" />
-
             <span className="section-pill">
               <Sparkles size={14} />
               READY TO LEVEL UP?
@@ -423,9 +326,7 @@ function App() {
 
             <h2>
               Start Practicing With Your{" "}
-              <span className="gradient-text">
-                Personal AI Coach
-              </span>
+              <span className="gradient-text">Personal AI Coach</span>
             </h2>
 
             <p>
@@ -440,10 +341,7 @@ function App() {
                 className="primary-btn"
                 onClick={user ? handleStartSetup : openSignup}
               >
-                <span>
-                  {user ? "Start New Interview" : "Get Started for Free"}
-                </span>
-
+                <span>{user ? "Start New Interview" : "Get Started for Free"}</span>
                 <ArrowRight size={18} />
               </button>
 
@@ -459,14 +357,13 @@ function App() {
         </section>
       </main>
 
-      {/* FOOTER */}
+      {/* Footer */}
       <footer className="footer">
         <div className="footer-inner">
           <a href="#home" className="logo">
             <div className="logo-icon">
               <Bot size={20} />
             </div>
-
             <span>
               AI <span className="logo-highlight">Interviewer</span>
             </span>
@@ -485,7 +382,7 @@ function App() {
         </div>
       </footer>
 
-      {/* LOGIN / SIGNUP MODAL */}
+      {/* Login / Signup Modal */}
       {authPage && (
         <AuthModal
           authPage={authPage}
@@ -493,9 +390,7 @@ function App() {
           showPassword={showPassword}
           authLoading={authLoading}
           authError={authError}
-          onTogglePassword={() =>
-            setShowPassword((prev) => !prev)
-          }
+          onTogglePassword={() => setShowPassword((prev) => !prev)}
           onChange={handleChange}
           onSubmit={handleSubmit}
           onClose={closeAuth}
