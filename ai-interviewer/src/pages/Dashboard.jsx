@@ -1,5 +1,4 @@
-ye dashboard.jsx h
-import { useState, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import {
   Bot,
   BriefcaseBusiness,
@@ -12,20 +11,14 @@ import {
   PlayCircle,
   FileText,
   Trophy,
+  LogOut,
+  Trash2,
+  RefreshCw,
+  AlertCircle,
 } from "lucide-react";
 
-import { getInterviewHistory } from "../utils/interviewHistory";
+import { getDashboardApi, deleteInterviewApi } from "../utils/api";
 import "./Dashboard.css";
-
-const SAMPLE_TREND = [
-  { label: "Session 1", score10: 5.4 },
-  { label: "Session 2", score10: 6.2 },
-  { label: "Session 3", score10: 6.8 },
-  { label: "Session 4", score10: 6.4 },
-  { label: "Session 5", score10: 7.5 },
-  { label: "Session 6", score10: 7.9 },
-  { label: "Session 7", score10: 8.6 },
-];
 
 const SKILL_COLORS = ["#7c3aed", "#38bdf8", "#10b981", "#f59e0b"];
 
@@ -37,6 +30,17 @@ function formatDisplayName(rawName) {
   const cleaned = rawName.trim().split(/[\s._-]+/)[0];
   if (!cleaned) return "Candidate";
   return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+function formatDateLabel(rawDate) {
+  if (!rawDate) return "Recently";
+  const parsed = new Date(rawDate);
+  if (Number.isNaN(parsed.getTime())) return String(rawDate);
+  return parsed.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 }
 
 /**
@@ -76,19 +80,98 @@ function buildChartGeometry(points, width, height, padX, padY) {
 }
 
 export default function Dashboard({
+  user,
   onStartInterview,
   onBackHome,
-  userName = "Candidate",
+  onLogout,
 }) {
-  const [history] = useState(() => getInterviewHistory());
+  const [profile, setProfile] = useState(user || null);
+  const [history, setHistory] = useState([]);
+  const [serverStats, setServerStats] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [deletingId, setDeletingId] = useState(null);
+
   const [showAllHistory, setShowAllHistory] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [hoveredPoint, setHoveredPoint] = useState(null);
 
-  const displayName = formatDisplayName(userName);
+  const applyDashboardPayload = useCallback((data) => {
+    if (data.user) setProfile(data.user);
+    setServerStats(data.stats || null);
+    setHistory(Array.isArray(data.interviews) ? data.interviews : []);
+  }, []);
+
+  const loadDashboard = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const data = await getDashboardApi();
+      applyDashboardPayload(data);
+    } catch (err) {
+      if (err.status === 401 && onLogout) {
+        onLogout();
+        return;
+      }
+      setError(err.message || "Failed to load your dashboard data.");
+    } finally {
+      setLoading(false);
+    }
+  }, [applyDashboardPayload, onLogout]);
+
+  useEffect(() => {
+    let active = true;
+    getDashboardApi()
+      .then((data) => {
+        if (!active) return;
+        applyDashboardPayload(data);
+        setError("");
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err.status === 401 && onLogout) {
+          onLogout();
+          return;
+        }
+        setError(err.message || "Failed to load your dashboard data.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [applyDashboardPayload, onLogout]);
+
+  const handleDelete = async (id) => {
+    setDeletingId(id);
+    try {
+      await deleteInterviewApi(id);
+      setHistory((prev) => prev.filter((item) => item.id !== id));
+      await loadDashboard();
+    } catch (err) {
+      setError(err.message || "Unable to delete interview.");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const displayName = formatDisplayName(
+    profile?.name || profile?.email?.split("@")[0] || "Candidate"
+  );
   const initials = displayName.slice(0, 2).toUpperCase();
 
   const metrics = useMemo(() => {
+    if (serverStats) {
+      return {
+        total: serverStats.totalInterviews ?? history.length,
+        avgOutOf10: Number(serverStats.avgScoreOutOf10 ?? 0).toFixed(1),
+        strengthsPct: serverStats.bestScorePct ?? 0,
+        hoursPracticed: Number(serverStats.hoursPracticed ?? 0).toFixed(1),
+      };
+    }
+
     const total = history.length;
     if (total === 0) {
       return {
@@ -113,15 +196,15 @@ export default function Dashboard({
       strengthsPct: Math.round(bestPct),
       hoursPracticed: Math.max(0.2, (totalQuestions * 4) / 60).toFixed(1),
     };
-  }, [history]);
+  }, [serverStats, history]);
 
   const trendPoints = useMemo(() => {
-    if (history.length === 0) return SAMPLE_TREND;
+    if (history.length === 0) return [];
 
     const ordered = [...history].slice(0, 8).reverse();
     return ordered.map((item, idx) => ({
       label: item.role ? item.role.split(" ")[0] : `Run ${idx + 1}`,
-      score10: Number(((Number(item.score ?? 0)) / 10).toFixed(1)),
+      score10: Number((Number(item.score ?? 0) / 10).toFixed(1)),
     }));
   }, [history]);
 
@@ -133,10 +216,10 @@ export default function Dashboard({
   const skillBreakdown = useMemo(() => {
     if (history.length === 0) {
       return [
-        { name: "Technical / DSA", pct: 42, color: SKILL_COLORS[0] },
-        { name: "System Design", pct: 24, color: SKILL_COLORS[1] },
-        { name: "Communication", pct: 20, color: SKILL_COLORS[2] },
-        { name: "Behavioral", pct: 14, color: SKILL_COLORS[3] },
+        { name: "Technical / DSA", pct: 0, color: SKILL_COLORS[0] },
+        { name: "System Design", pct: 0, color: SKILL_COLORS[1] },
+        { name: "Communication", pct: 0, color: SKILL_COLORS[2] },
+        { name: "Behavioral", pct: 0, color: SKILL_COLORS[3] },
       ];
     }
 
@@ -178,11 +261,11 @@ export default function Dashboard({
   const donutSegments = useMemo(() => {
     const radius = 56;
     const circumference = 2 * Math.PI * radius;
-    const totalPct = skillBreakdown.reduce((s, item) => s + item.pct, 0) || 100;
+    const totalPct = skillBreakdown.reduce((s, item) => s + item.pct, 0);
+    if (totalPct === 0) return [];
 
     return skillBreakdown.reduce((acc, item, index) => {
-      const prevOffset =
-        index === 0 ? 0 : acc[index - 1].nextOffset;
+      const prevOffset = index === 0 ? 0 : acc[index - 1].nextOffset;
       const ratio = item.pct / totalPct;
       const dash = ratio * circumference;
       acc.push({
@@ -243,6 +326,13 @@ export default function Dashboard({
 
             {menuOpen && (
               <div className="profile-dropdown">
+                {profile?.email && (
+                  <div className="profile-dropdown-meta">
+                    <strong>{profile.name}</strong>
+                    <span>{profile.email}</span>
+                  </div>
+                )}
+
                 <button
                   type="button"
                   onClick={() => {
@@ -253,6 +343,7 @@ export default function Dashboard({
                   <PlayCircle size={15} />
                   <span>New Mock Interview</span>
                 </button>
+
                 {onBackHome && (
                   <button
                     type="button"
@@ -263,6 +354,20 @@ export default function Dashboard({
                   >
                     <Home size={15} />
                     <span>Back to Homepage</span>
+                  </button>
+                )}
+
+                {onLogout && (
+                  <button
+                    type="button"
+                    className="profile-logout-btn"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onLogout();
+                    }}
+                  >
+                    <LogOut size={15} />
+                    <span>Logout</span>
                   </button>
                 )}
               </div>
@@ -280,7 +385,9 @@ export default function Dashboard({
               Welcome back, <strong>{displayName}</strong> 👋
             </p>
             <p className="dashboard-subtitle">
-              Here&apos;s your interview preparation overview
+              {profile?.email
+                ? `Signed in as ${profile.email} • Your personal interview overview`
+                : "Here's your interview preparation overview"}
             </p>
           </div>
 
@@ -294,6 +401,17 @@ export default function Dashboard({
           </button>
         </section>
 
+        {error && (
+          <div className="dashboard-error-banner" role="alert">
+            <AlertCircle size={17} />
+            <span>{error}</span>
+            <button type="button" onClick={loadDashboard}>
+              <RefreshCw size={14} />
+              Retry
+            </button>
+          </div>
+        )}
+
         {/* 4 KPI Cards Row */}
         <section className="kpi-grid" aria-label="Interview statistics">
           <article className="kpi-card">
@@ -301,7 +419,9 @@ export default function Dashboard({
               <BriefcaseBusiness size={20} />
             </div>
             <div className="kpi-meta">
-              <span className="kpi-value">{metrics.total}</span>
+              <span className="kpi-value">
+                {loading ? "—" : metrics.total}
+              </span>
               <span className="kpi-label">Mock Interviews</span>
             </div>
           </article>
@@ -312,8 +432,8 @@ export default function Dashboard({
             </div>
             <div className="kpi-meta">
               <span className="kpi-value">
-                {metrics.avgOutOf10}
-                <small>/10</small>
+                {loading ? "—" : metrics.avgOutOf10}
+                {!loading && <small>/10</small>}
               </span>
               <span className="kpi-label">Avg Score</span>
             </div>
@@ -324,7 +444,9 @@ export default function Dashboard({
               <Sparkles size={20} />
             </div>
             <div className="kpi-meta">
-              <span className="kpi-value">{metrics.strengthsPct}%</span>
+              <span className="kpi-value">
+                {loading ? "—" : `${metrics.strengthsPct}%`}
+              </span>
               <span className="kpi-label">Best Score</span>
             </div>
           </article>
@@ -334,7 +456,9 @@ export default function Dashboard({
               <Clock size={20} />
             </div>
             <div className="kpi-meta">
-              <span className="kpi-value">{metrics.hoursPracticed}h</span>
+              <span className="kpi-value">
+                {loading ? "—" : `${metrics.hoursPracticed}h`}
+              </span>
               <span className="kpi-label">Hours Practiced</span>
             </div>
           </article>
@@ -346,117 +470,128 @@ export default function Dashboard({
             <div className="card-header-row">
               <div>
                 <h2>Performance Overview</h2>
-                {history.length === 0 && (
-                  <span className="sample-note">
-                    Sample trend preview — complete a session for live metrics
-                  </span>
-                )}
+                <span className="sample-note">
+                  {history.length > 0
+                    ? "Live score trajectory from your completed sessions"
+                    : "Complete a session to plot your live score trajectory"}
+                </span>
               </div>
 
-              <button
-                type="button"
-                className="card-action-link"
-                onClick={() => {
-                  setShowAllHistory(true);
-                  document
-                    .getElementById("recent-interviews")
-                    ?.scrollIntoView({ behavior: "smooth" });
-                }}
-              >
-                View all
-              </button>
+              {history.length > 0 && (
+                <button
+                  type="button"
+                  className="card-action-link"
+                  onClick={() => {
+                    setShowAllHistory(true);
+                    document
+                      .getElementById("recent-interviews")
+                      ?.scrollIntoView({ behavior: "smooth" });
+                  }}
+                >
+                  View all
+                </button>
+              )}
             </div>
 
-            <div className="line-chart-container">
-              <svg
-                viewBox="0 0 560 235"
-                className="line-chart-svg"
-                role="img"
-                aria-label="Interview score performance trend"
-              >
-                <defs>
-                  <linearGradient id="perfStroke" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#a855f7" />
-                    <stop offset="100%" stopColor="#c084fc" />
-                  </linearGradient>
-                  <linearGradient id="perfArea" x1="0%" y1="0%" x2="0%" y2="100%">
-                    <stop offset="0%" stopColor="#9333ea" stopOpacity="0.32" />
-                    <stop offset="100%" stopColor="#9333ea" stopOpacity="0" />
-                  </linearGradient>
-                </defs>
+            {loading ? (
+              <div className="chart-placeholder">Loading performance data...</div>
+            ) : history.length === 0 ? (
+              <div className="chart-placeholder">
+                No sessions recorded yet. Start your first interview to see your
+                score progression.
+              </div>
+            ) : (
+              <div className="line-chart-container">
+                <svg
+                  viewBox="0 0 560 235"
+                  className="line-chart-svg"
+                  role="img"
+                  aria-label="Interview score performance trend"
+                >
+                  <defs>
+                    <linearGradient id="perfStroke" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stopColor="#a855f7" />
+                      <stop offset="100%" stopColor="#c084fc" />
+                    </linearGradient>
+                    <linearGradient id="perfArea" x1="0%" y1="0%" x2="0%" y2="100%">
+                      <stop offset="0%" stopColor="#9333ea" stopOpacity="0.32" />
+                      <stop offset="100%" stopColor="#9333ea" stopOpacity="0" />
+                    </linearGradient>
+                  </defs>
 
-                {[0, 2, 4, 6, 8, 10].map((tick) => {
-                  const y = 20 + ((10 - tick) / 10) * 170;
-                  return (
-                    <g key={tick}>
-                      <line
-                        x1="34"
-                        y1={y}
-                        x2="526"
-                        y2={y}
-                        className="chart-grid-line"
-                      />
-                      <text x="10" y={y + 4} className="chart-axis-text">
-                        {tick}
-                      </text>
-                    </g>
-                  );
-                })}
-
-                <path d={chart.areaPath} fill="url(#perfArea)" />
-                <path
-                  d={chart.linePath}
-                  fill="none"
-                  stroke="url(#perfStroke)"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                />
-
-                {chart.coords.map((pt, idx) => (
-                  <g
-                    key={`${pt.label}-${idx}`}
-                    onMouseEnter={() => setHoveredPoint(idx)}
-                    onMouseLeave={() => setHoveredPoint(null)}
-                    className="chart-point-group"
-                  >
-                    <circle
-                      cx={pt.x}
-                      cy={pt.y}
-                      r={hoveredPoint === idx ? 6 : 4}
-                      className="chart-dot"
-                    />
-                    <text
-                      x={pt.x}
-                      y="218"
-                      textAnchor="middle"
-                      className="chart-x-label"
-                    >
-                      {pt.label}
-                    </text>
-                    {hoveredPoint === idx && (
-                      <g transform={`translate(${pt.x}, ${Math.max(18, pt.y - 16)})`}>
-                        <rect
-                          x="-24"
-                          y="-16"
-                          width="48"
-                          height="22"
-                          rx="6"
-                          className="chart-tooltip-bg"
+                  {[0, 2, 4, 6, 8, 10].map((tick) => {
+                    const y = 20 + ((10 - tick) / 10) * 170;
+                    return (
+                      <g key={tick}>
+                        <line
+                          x1="34"
+                          y1={y}
+                          x2="526"
+                          y2={y}
+                          className="chart-grid-line"
                         />
-                        <text
-                          x="0"
-                          y="-1"
-                          textAnchor="middle"
-                          className="chart-tooltip-text"
-                        >
-                          {pt.score10}/10
+                        <text x="10" y={y + 4} className="chart-axis-text">
+                          {tick}
                         </text>
                       </g>
-                    )}
-                  </g>
-                ))}
-              </svg>
-            </div>
+                    );
+                  })}
+
+                  <path d={chart.areaPath} fill="url(#perfArea)" />
+                  <path
+                    d={chart.linePath}
+                    fill="none"
+                    stroke="url(#perfStroke)"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                  />
+
+                  {chart.coords.map((pt, idx) => (
+                    <g
+                      key={`${pt.label}-${idx}`}
+                      onMouseEnter={() => setHoveredPoint(idx)}
+                      onMouseLeave={() => setHoveredPoint(null)}
+                      className="chart-point-group"
+                    >
+                      <circle
+                        cx={pt.x}
+                        cy={pt.y}
+                        r={hoveredPoint === idx ? 6 : 4}
+                        className="chart-dot"
+                      />
+                      <text
+                        x={pt.x}
+                        y="218"
+                        textAnchor="middle"
+                        className="chart-x-label"
+                      >
+                        {pt.label}
+                      </text>
+                      {hoveredPoint === idx && (
+                        <g transform={`translate(${pt.x}, ${Math.max(18, pt.y - 16)})`}>
+                          <rect
+                            x="-24"
+                            y="-16"
+                            width="48"
+                            height="22"
+                            rx="6"
+                            className="chart-tooltip-bg"
+                          />
+                          <text
+                            x="0"
+                            y="-1"
+                            textAnchor="middle"
+                            className="chart-tooltip-text"
+                          >
+                            {pt.score10}/10
+                          </text>
+                        </g>
+                      )}
+                    </g>
+                  ))}
+                </svg>
+              </div>
+            )}
           </article>
 
           <article className="analytics-card skills-card">
@@ -493,7 +628,7 @@ export default function Dashboard({
                   ))}
                 </svg>
                 <div className="donut-center">
-                  <strong>{metrics.total > 0 ? `${metrics.avgOutOf10}` : "8.6"}</strong>
+                  <strong>{loading ? "—" : metrics.avgOutOf10}</strong>
                   <span>Avg / 10</span>
                 </div>
               </div>
@@ -529,7 +664,9 @@ export default function Dashboard({
             )}
           </div>
 
-          {history.length === 0 ? (
+          {loading ? (
+            <div className="chart-placeholder">Loading interview history...</div>
+          ) : history.length === 0 ? (
             <div className="recent-empty">
               <div className="recent-empty-icon">
                 <Trophy size={26} />
@@ -537,8 +674,8 @@ export default function Dashboard({
               <div>
                 <h3>No completed interviews yet</h3>
                 <p>
-                  Launch your first AI mock interview to populate your live
-                  performance chart and session scores.
+                  Launch your first AI mock interview to save your answers,
+                  scores, and history in your account.
                 </p>
               </div>
               <button
@@ -561,18 +698,32 @@ export default function Dashboard({
                     <div className="recent-row-info">
                       <h3>{item.role || "Software Developer"} Interview</h3>
                       <span className="recent-row-meta">
-                        {item.type || "Technical"} • {item.difficulty || "Medium"}
+                        {item.type || "Technical"} •{" "}
+                        {item.difficulty || "Medium"} •{" "}
+                        {item.totalQuestions || 5} Qs
                       </span>
                     </div>
                   </div>
 
                   <div className="recent-row-date">
-                    {item.date || "Recently"}
+                    {formatDateLabel(item.date)}
                   </div>
 
-                  <div className="recent-row-score">
-                    <span>{((Number(item.score ?? 0)) / 10).toFixed(1)}</span>
-                    <small>{item.score ?? 0}%</small>
+                  <div className="recent-row-actions">
+                    <div className="recent-row-score">
+                      <span>{(Number(item.score ?? 0) / 10).toFixed(1)}</span>
+                      <small>{item.score ?? 0}%</small>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="recent-delete-btn"
+                      aria-label={`Delete ${item.role} interview`}
+                      disabled={deletingId === item.id}
+                      onClick={() => handleDelete(item.id)}
+                    >
+                      <Trash2 size={15} />
+                    </button>
                   </div>
                 </div>
               ))}
