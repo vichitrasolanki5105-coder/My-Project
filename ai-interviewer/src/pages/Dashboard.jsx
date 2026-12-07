@@ -17,7 +17,10 @@ import {
   AlertCircle,
 } from "lucide-react";
 
-import { getDashboardApi, deleteInterviewApi } from "../utils/api";
+import {
+  getDashboardHistory,
+  deleteInterviewHistory,
+} from "../utils/interviewHistory";
 import "./Dashboard.css";
 
 const SKILL_COLORS = ["#7c3aed", "#38bdf8", "#10b981", "#f59e0b"];
@@ -106,7 +109,7 @@ export default function Dashboard({
     setLoading(true);
     setError("");
     try {
-      const data = await getDashboardApi();
+      const data = await getDashboardHistory();
       applyDashboardPayload(data);
     } catch (err) {
       if (err.status === 401 && onLogout) {
@@ -121,7 +124,7 @@ export default function Dashboard({
 
   useEffect(() => {
     let active = true;
-    getDashboardApi()
+    getDashboardHistory()
       .then((data) => {
         if (!active) return;
         applyDashboardPayload(data);
@@ -147,7 +150,7 @@ export default function Dashboard({
   const handleDelete = async (id) => {
     setDeletingId(id);
     try {
-      await deleteInterviewApi(id);
+      await deleteInterviewHistory(id);
       setHistory((prev) => prev.filter((item) => item.id !== id));
       await loadDashboard();
     } catch (err) {

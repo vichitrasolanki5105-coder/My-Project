@@ -1,5 +1,5 @@
 const API_BASE_URL = (
-  import.meta.env.VITE_API_URL || "http://localhost:5000/api"
+  import.meta?.env?.VITE_API_URL || "http://localhost:5000/api"
 ).replace(/\/$/, "");
 
 const TOKEN_KEY = "interviewAI_token";
@@ -7,7 +7,7 @@ const USER_KEY = "interviewAI_user";
 
 export function getAuthToken() {
   try {
-    return localStorage.getItem(TOKEN_KEY);
+    return sessionStorage.getItem(TOKEN_KEY);
   } catch {
     return null;
   }
@@ -15,7 +15,7 @@ export function getAuthToken() {
 
 export function getStoredUser() {
   try {
-    const raw = localStorage.getItem(USER_KEY);
+    const raw = sessionStorage.getItem(USER_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
@@ -24,8 +24,8 @@ export function getStoredUser() {
 
 export function setAuthSession(token, user) {
   try {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
+    if (token) sessionStorage.setItem(TOKEN_KEY, token);
+    if (user) sessionStorage.setItem(USER_KEY, JSON.stringify(user));
   } catch {
     // Ignore storage quota errors
   }
@@ -33,9 +33,11 @@ export function setAuthSession(token, user) {
 
 export function clearAuthSession() {
   try {
+    sessionStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(USER_KEY);
+    sessionStorage.removeItem("interviewAI_view");
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
-    sessionStorage.removeItem("interviewAI_view");
   } catch {
     // Ignore storage errors
   }
@@ -48,9 +50,12 @@ async function apiRequest(endpoint, { method = "GET", body, auth = true } = {}) 
 
   if (auth) {
     const token = getAuthToken();
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
+    if (!token) {
+      const err = new Error("Not authenticated. Please sign in.");
+      err.status = 401;
+      throw err;
     }
+    headers.Authorization = `Bearer ${token}`;
   }
 
   let response;

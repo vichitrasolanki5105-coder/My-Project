@@ -14,7 +14,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 
-import { saveInterviewApi } from "../utils/api";
+import { saveInterviewHistory } from "../utils/interviewHistory";
 import "./InterviewPage.css";
 
 const fallbackTechnicalQuestions = [
@@ -195,7 +195,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     setSaving(true);
     setSaveError("");
     try {
-      await saveInterviewApi({
+      await saveInterviewHistory({
         role,
         type,
         difficulty,

@@ -1,39 +1,58 @@
-const HISTORY_KEY = "interviewAI_history";
+import {
+  getInterviewsApi,
+  getDashboardApi,
+  saveInterviewApi,
+  deleteInterviewApi,
+  getAuthToken,
+} from "./api";
 
-export const getInterviewHistory = () => {
-  try {
-    const history = localStorage.getItem(HISTORY_KEY);
-    return history ? JSON.parse(history) : [];
-  } catch (error) {
-    console.error("Error loading interview history:", error);
-    return [];
-  }
+const LEGACY_HISTORY_KEY = "interviewAI_history";
+
+/**
+ * Fetches the logged-in user's interview history from MongoDB.
+ */
+export const getInterviewHistory = async () => {
+  if (!getAuthToken()) return [];
+  const data = await getInterviewsApi();
+  return Array.isArray(data?.interviews) ? data.interviews : [];
 };
 
-export const saveInterviewHistory = (interview) => {
-  try {
-    const history = getInterviewHistory();
-
-    const newInterview = {
-      id: Date.now(),
-      date: new Date().toLocaleString(),
-      ...interview,
-    };
-
-    const updatedHistory = [newInterview, ...history];
-
-    localStorage.setItem(
-      HISTORY_KEY,
-      JSON.stringify(updatedHistory)
-    );
-
-    return newInterview;
-  } catch (error) {
-    console.error("Error saving interview history:", error);
-    return null;
+/**
+ * Fetches user info, aggregated stats, and interview history from MongoDB.
+ */
+export const getDashboardHistory = async () => {
+  if (!getAuthToken()) {
+    return { user: null, stats: null, interviews: [] };
   }
+  return getDashboardApi();
 };
 
+/**
+ * Saves a completed interview session to MongoDB for the authenticated user.
+ */
+export const saveInterviewHistory = async (interview) => {
+  const payload = {
+    date: new Date().toISOString(),
+    ...interview,
+  };
+  const data = await saveInterviewApi(payload);
+  return data?.interview || null;
+};
+
+/**
+ * Deletes a user-owned interview history record from MongoDB.
+ */
+export const deleteInterviewHistory = async (id) => {
+  return deleteInterviewApi(id);
+};
+
+/**
+ * Clears any legacy browser-cached history without removing MongoDB records.
+ */
 export const clearInterviewHistory = () => {
-  localStorage.removeItem(HISTORY_KEY);
+  try {
+    localStorage.removeItem(LEGACY_HISTORY_KEY);
+  } catch {
+    // Ignore storage errors
+  }
 };

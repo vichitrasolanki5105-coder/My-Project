@@ -15,6 +15,7 @@ import FeaturesSection from "./components/FeaturesSection";
 import HowItWorksSection from "./components/HowItWorksSection";
 import PricingSection from "./components/PricingSection";
 import AuthModal from "./components/AuthModal";
+import ProtectedRoute from "./components/ProtectedRoute";
 
 import {
   getAuthToken,
@@ -26,15 +27,39 @@ import {
   getMeApi,
 } from "./utils/api";
 
+const PROTECTED_PATHS = ["/dashboard", "/setup", "/interview"];
+
+function isProtectedPath(pathname) {
+  return PROTECTED_PATHS.includes(String(pathname || "").toLowerCase());
+}
+
 function App() {
   const [user, setUser] = useState(() =>
     getAuthToken() ? getStoredUser() : null
   );
 
-  const [authPage, setAuthPage] = useState(null);
+  const [authPage, setAuthPage] = useState(() => {
+    if (
+      typeof window !== "undefined" &&
+      isProtectedPath(window.location.pathname) &&
+      !getAuthToken()
+    ) {
+      return "login";
+    }
+    return null;
+  });
   const [showPassword, setShowPassword] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
-  const [authError, setAuthError] = useState("");
+  const [authError, setAuthError] = useState(() => {
+    if (
+      typeof window !== "undefined" &&
+      isProtectedPath(window.location.pathname) &&
+      !getAuthToken()
+    ) {
+      return "Please sign in to access your dashboard.";
+    }
+    return "";
+  });
 
   // Verify token before displaying protected pages
   const [authChecking, setAuthChecking] = useState(
@@ -43,8 +68,11 @@ function App() {
 
   const [showDashboard, setShowDashboard] = useState(() => {
     try {
+      if (!getAuthToken()) return false;
+      const path =
+        typeof window !== "undefined" ? window.location.pathname.toLowerCase() : "";
       return (
-        Boolean(getAuthToken()) &&
+        path === "/dashboard" ||
         sessionStorage.getItem("interviewAI_view") === "dashboard"
       );
     } catch {
@@ -63,31 +91,50 @@ function App() {
     password: "",
   });
 
-  // LOGOUT
-  const handleLogout = useCallback(() => {
-    clearAuthSession();
-
-    try {
-      sessionStorage.removeItem("interviewAI_view");
-    } catch {
-      // Ignore storage errors
-    }
-
-    setUser(null);
-    setAuthPage(null);
-    setAuthError("");
+  const resetProtectedViews = useCallback(() => {
     setShowInterview(false);
     setShowSetup(false);
     setShowDashboard(false);
     setInterviewDetails(null);
+
+    if (
+      typeof window !== "undefined" &&
+      isProtectedPath(window.location.pathname)
+    ) {
+      window.history.replaceState(null, "", "/");
+    }
   }, []);
+
+  // LOGOUT
+  const handleLogout = useCallback(() => {
+    clearAuthSession();
+    setUser(null);
+    setAuthPage(null);
+    setAuthError("");
+    resetProtectedViews();
+  }, [resetProtectedViews]);
+
+  // REDIRECT UNAUTHORIZED ACCESS TO LOGIN
+  const handleUnauthorizedRedirect = useCallback(() => {
+    clearAuthSession();
+    setUser(null);
+    resetProtectedViews();
+    setAuthError("Please sign in to access your personal dashboard.");
+    setAuthPage("login");
+  }, [resetProtectedViews]);
 
   // VERIFY JWT TOKEN ON PAGE LOAD / REFRESH
   useEffect(() => {
-    const token = getAuthToken();
+    if (
+      typeof window !== "undefined" &&
+      isProtectedPath(window.location.pathname) &&
+      !getAuthToken()
+    ) {
+      window.history.replaceState(null, "", "/");
+    }
 
+    const token = getAuthToken();
     if (!token) {
-      setAuthChecking(false);
       return undefined;
     }
 
@@ -103,7 +150,7 @@ function App() {
       .catch(() => {
         if (!active) return;
 
-        handleLogout();
+        handleUnauthorizedRedirect();
       })
       .finally(() => {
         if (active) {
@@ -114,7 +161,30 @@ function App() {
     return () => {
       active = false;
     };
-  }, [handleLogout]);
+  }, [handleUnauthorizedRedirect]);
+
+  // PREVENT PROTECTED URL ACCESS VIA BROWSER HISTORY NAVIGATION
+  useEffect(() => {
+    const handlePopState = () => {
+      const path = window.location.pathname;
+      if (isProtectedPath(path)) {
+        if (!getAuthToken() || !getStoredUser()) {
+          handleUnauthorizedRedirect();
+        } else {
+          setShowInterview(false);
+          setShowSetup(false);
+          setShowDashboard(true);
+        }
+      } else {
+        setShowInterview(false);
+        setShowSetup(false);
+        setShowDashboard(false);
+      }
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [handleUnauthorizedRedirect]);
 
   // SCROLL REVEAL OBSERVER
   useEffect(() => {
@@ -154,41 +224,9 @@ function App() {
     return () => observer.disconnect();
   }, [showDashboard, showSetup, showInterview]);
 
-  // NAVIGATE TO DASHBOARD
-  const navigateToDashboard = () => {
-    if (!user && !getAuthToken()) {
-      openLogin("Please sign in to access your dashboard.");
-      return;
-    }
-
-    try {
-      sessionStorage.setItem("interviewAI_view", "dashboard");
-    } catch {
-      // Ignore storage errors
-    }
-
-    setShowInterview(false);
-    setShowSetup(false);
-    setShowDashboard(true);
-  };
-
-  // NAVIGATE TO HOME
-  const navigateToHome = () => {
-    try {
-      sessionStorage.setItem("interviewAI_view", "home");
-    } catch {
-      // Ignore storage errors
-    }
-
-    setShowInterview(false);
-    setShowSetup(false);
-    setShowDashboard(false);
-  };
-
   // OPEN LOGIN
   const openLogin = (message = "") => {
     setAuthError(typeof message === "string" ? message : "");
-
     setAuthPage("login");
 
     setFormData({
@@ -208,6 +246,45 @@ function App() {
       email: "",
       password: "",
     });
+  };
+
+  // NAVIGATE TO DASHBOARD
+  const navigateToDashboard = () => {
+    if (!getAuthToken() || !getStoredUser()) {
+      handleUnauthorizedRedirect();
+      return;
+    }
+
+    try {
+      sessionStorage.setItem("interviewAI_view", "dashboard");
+    } catch {
+      // Ignore storage errors
+    }
+
+    if (typeof window !== "undefined" && window.location.pathname !== "/dashboard") {
+      window.history.pushState(null, "", "/dashboard");
+    }
+
+    setShowInterview(false);
+    setShowSetup(false);
+    setShowDashboard(true);
+  };
+
+  // NAVIGATE TO HOME
+  const navigateToHome = () => {
+    try {
+      sessionStorage.setItem("interviewAI_view", "home");
+    } catch {
+      // Ignore storage errors
+    }
+
+    if (typeof window !== "undefined" && window.location.pathname !== "/") {
+      window.history.pushState(null, "", "/");
+    }
+
+    setShowInterview(false);
+    setShowSetup(false);
+    setShowDashboard(false);
   };
 
   // CLOSE AUTH MODAL
@@ -272,7 +349,6 @@ function App() {
             });
 
       setAuthSession(response.token, response.user);
-
       setUser(response.user);
 
       setFormData({
@@ -282,9 +358,7 @@ function App() {
       });
 
       setAuthPage(null);
-
       navigateToDashboard();
-
     } catch (error) {
       setAuthError(
         error.message || "Authentication failed. Please try again."
@@ -318,8 +392,7 @@ function App() {
   // START INTERVIEW
   const handleStartInterview = (details) => {
     if (!user || !getAuthToken()) {
-      handleLogout();
-      openLogin("Please sign in to continue.");
+      handleUnauthorizedRedirect();
       return;
     }
 
@@ -331,7 +404,7 @@ function App() {
   // BACK TO SETUP
   const handleBackToSetup = () => {
     if (!user || !getAuthToken()) {
-      handleLogout();
+      handleUnauthorizedRedirect();
       return;
     }
 
@@ -349,38 +422,44 @@ function App() {
     return null;
   }
 
-  // INTERVIEW PAGE
-  if (showInterview && user && getAuthToken()) {
+  // INTERVIEW PAGE (PROTECTED)
+  if (showInterview) {
     return (
-      <InterviewPage
-        details={interviewDetails}
-        onBack={handleBackToSetup}
-        onDashboard={handleBackToDashboard}
-        onAuthExpired={handleLogout}
-      />
+      <ProtectedRoute user={user} onUnauthorized={handleUnauthorizedRedirect}>
+        <InterviewPage
+          details={interviewDetails}
+          onBack={handleBackToSetup}
+          onDashboard={handleBackToDashboard}
+          onAuthExpired={handleUnauthorizedRedirect}
+        />
+      </ProtectedRoute>
     );
   }
 
-  // INTERVIEW SETUP PAGE
-  if (showSetup && user && getAuthToken()) {
+  // INTERVIEW SETUP PAGE (PROTECTED)
+  if (showSetup) {
     return (
-      <InterviewSetup
-        onBack={handleBackToDashboard}
-        onStart={handleStartInterview}
-        onAuthExpired={handleLogout}
-      />
+      <ProtectedRoute user={user} onUnauthorized={handleUnauthorizedRedirect}>
+        <InterviewSetup
+          onBack={handleBackToDashboard}
+          onStart={handleStartInterview}
+          onAuthExpired={handleUnauthorizedRedirect}
+        />
+      </ProtectedRoute>
     );
   }
 
-  // DASHBOARD PAGE
-  if (showDashboard && user && getAuthToken()) {
+  // DASHBOARD PAGE (PROTECTED)
+  if (showDashboard) {
     return (
-      <Dashboard
-        user={user}
-        onBackHome={navigateToHome}
-        onLogout={handleLogout}
-        onStartInterview={handleStartSetup}
-      />
+      <ProtectedRoute user={user} onUnauthorized={handleUnauthorizedRedirect}>
+        <Dashboard
+          user={user}
+          onBackHome={navigateToHome}
+          onLogout={handleLogout}
+          onStartInterview={handleStartSetup}
+        />
+      </ProtectedRoute>
     );
   }
 
