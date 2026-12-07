@@ -4,7 +4,7 @@ import {
   saveInterviewApi,
   deleteInterviewApi,
   getAuthToken,
-} from "./api";
+} from "./api.js";
 
 const LEGACY_HISTORY_KEY = "interviewAI_history";
 
