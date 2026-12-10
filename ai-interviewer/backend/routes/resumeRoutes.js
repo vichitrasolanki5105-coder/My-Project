@@ -1,0 +1,286 @@
+const express = require("express");
+const mongoose = require("mongoose");
+const multer = require("multer");
+const pdf = require("pdf-parse");
+const { protect } = require("../middleware/authMiddleware");
+
+const router = express.Router();
+
+const resumeSchema = new mongoose.Schema(
+  {
+    user: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      unique: true,
+    },
+    fileName: {
+      type: String,
+      required: true,
+    },
+    extractedText: {
+      type: String,
+      required: true,
+    },
+    skills: [String],
+    education: [String],
+    projects: [String],
+    experience: [String],
+  },
+  { timestamps: true }
+);
+
+const Resume =
+  mongoose.models.Resume || mongoose.model("Resume", resumeSchema);
+
+const storage = multer.memoryStorage();
+
+const upload = multer({
+  storage,
+  limits: {
+    fileSize: 5 * 1024 * 1024,
+  },
+  fileFilter: (req, file, callback) => {
+    if (
+      file.mimetype !== "application/pdf" ||
+      !file.originalname.toLowerCase().endsWith(".pdf")
+    ) {
+      return callback(new Error("Only PDF files are allowed."));
+    }
+
+    callback(null, true);
+  },
+});
+
+const skillKeywords = [
+  "Java",
+  "JavaScript",
+  "Python",
+  "C++",
+  "C",
+  "React",
+  "Node.js",
+  "Express",
+  "MongoDB",
+  "SQL",
+  "HTML",
+  "CSS",
+  "Machine Learning",
+  "Deep Learning",
+  "Artificial Intelligence",
+  "Data Structures",
+  "Algorithms",
+  "Git",
+  "GitHub",
+  "Bootstrap",
+  "Flask",
+  "Django",
+  "TensorFlow",
+  "PyTorch",
+  "AWS",
+  "Communication",
+];
+
+function extractSection(text, headings) {
+  const lines = text.split(/\r?\n/);
+  const results = [];
+  let collecting = false;
+
+  for (const line of lines) {
+    const cleanLine = line.trim();
+
+    if (!cleanLine) continue;
+
+    const isHeading = headings.some((heading) =>
+      new RegExp(`^${heading}\\s*:?$`, "i").test(cleanLine)
+    );
+
+    if (isHeading) {
+      collecting = true;
+      continue;
+    }
+
+    if (collecting) {
+      const looksLikeNextHeading =
+        /^(skills|education|projects|experience|work experience|certifications|achievements|summary|objective)\s*:?\s*$/i.test(
+          cleanLine
+        );
+
+      if (looksLikeNextHeading) {
+        collecting = false;
+        continue;
+      }
+
+      results.push(cleanLine);
+    }
+  }
+
+  return results;
+}
+
+function analyzeResume(text) {
+  const lowerText = text.toLowerCase();
+
+  const skills = skillKeywords.filter((skill) =>
+    lowerText.includes(skill.toLowerCase())
+  );
+
+  const education = extractSection(text, [
+    "education",
+    "academic qualification",
+    "educational qualification",
+  ]);
+
+  const projects = extractSection(text, [
+    "projects",
+    "academic projects",
+    "personal projects",
+  ]);
+
+  const experience = extractSection(text, [
+    "experience",
+    "work experience",
+    "internship",
+    "professional experience",
+  ]);
+
+  return {
+    skills,
+    education,
+    projects,
+    experience,
+  };
+}
+
+// POST /api/resume/upload
+router.post("/upload", protect, upload.single("resume"), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        message: "Please upload a PDF resume.",
+      });
+    }
+
+    const pdfSignature = req.file.buffer
+      .subarray(0, 5)
+      .toString("ascii");
+
+    if (pdfSignature !== "%PDF-") {
+      return res.status(400).json({
+        message: "Invalid PDF file.",
+      });
+    }
+
+    const parsedPDF = await pdf(req.file.buffer);
+    const extractedText = String(parsedPDF.text || "").trim();
+
+    if (extractedText.length < 30) {
+      return res.status(400).json({
+        message: "Could not extract enough text from this PDF. Please upload a text-based PDF.",
+      });
+    }
+
+    const analysis = analyzeResume(extractedText);
+
+    const resume = await Resume.findOneAndUpdate(
+      { user: req.user._id },
+      {
+        user: req.user._id,
+        fileName: req.file.originalname,
+        extractedText,
+        ...analysis,
+      },
+      {
+        new: true,
+        upsert: true,
+        runValidators: true,
+        setDefaultsOnInsert: true,
+      }
+    );
+
+    return res.status(200).json({
+      message: "Resume uploaded and analyzed successfully.",
+      resume: {
+        id: resume._id,
+        fileName: resume.fileName,
+        skills: resume.skills,
+        education: resume.education,
+        projects: resume.projects,
+        experience: resume.experience,
+        uploadedAt: resume.createdAt,
+      },
+    });
+  } catch (error) {
+    console.error("Resume Upload Error:", error);
+
+    return res.status(500).json({
+      message: error.message || "Failed to upload resume.",
+    });
+  }
+});
+
+// GET /api/resume
+router.get("/", protect, async (req, res) => {
+  try {
+    const resume = await Resume.findOne({
+      user: req.user._id,
+    }).select("-extractedText");
+
+    if (!resume) {
+      return res.status(404).json({
+        message: "No resume uploaded yet.",
+      });
+    }
+
+    return res.json({ resume });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || "Failed to fetch resume.",
+    });
+  }
+});
+
+// DELETE /api/resume
+router.delete("/", protect, async (req, res) => {
+  try {
+    const deleted = await Resume.findOneAndDelete({
+      user: req.user._id,
+    });
+
+    if (!deleted) {
+      return res.status(404).json({
+        message: "No resume found.",
+      });
+    }
+
+    return res.json({
+      message: "Resume deleted successfully.",
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || "Failed to delete resume.",
+    });
+  }
+});
+
+// Multer and PDF errors
+router.use((error, req, res, next) => {
+  if (error instanceof multer.MulterError) {
+    return res.status(400).json({
+      message:
+        error.code === "LIMIT_FILE_SIZE"
+          ? "Resume size must not exceed 5 MB."
+          : error.message,
+    });
+  }
+
+  if (error) {
+    return res.status(400).json({
+      message: error.message || "Resume upload failed.",
+    });
+  }
+
+  next();
+});
+
+module.exports = router;
