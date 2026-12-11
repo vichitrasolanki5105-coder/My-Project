@@ -9,6 +9,34 @@ const responseItemSchema = new mongoose.Schema(
     feedback: { type: String, default: "" },
     strengths: [{ type: String }],
     improvements: [{ type: String }],
+
+    // AI Improved Answer
+    improvedAnswer: {
+      type: String,
+      default: "",
+    },
+  },
+  { _id: false }
+);
+
+const aiFeedbackSchema = new mongoose.Schema(
+  {
+    overallScore: {
+      type: Number,
+      min: 0,
+      max: 100,
+    },
+    summary: {
+      type: String,
+      default: "",
+    },
+    strengths: [{ type: String }],
+    weaknesses: [{ type: String }],
+    suggestions: [{ type: String }],
+    generatedAt: {
+      type: Date,
+      default: Date.now,
+    },
   },
   { _id: false }
 );
@@ -56,6 +84,13 @@ const interviewSchema = new mongoose.Schema(
       type: [responseItemSchema],
       default: [],
     },
+
+    // Complete AI Feedback
+    aiFeedback: {
+      type: aiFeedbackSchema,
+      default: null,
+    },
+
     date: {
       type: Date,
       default: Date.now,
