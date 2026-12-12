@@ -1,8 +1,13 @@
 const express = require("express");
 const router = express.Router();
+
 const Interview = require("../models/Interview");
 const { protect } = require("../middleware/authMiddleware");
 const { getQuestionsForSetup } = require("../data/questionBank");
+
+const {
+  generateInterviewFeedback,
+} = require("../services/aiService");
 
 // POST /api/interviews/setup - Configure session & return tailored questions
 router.post("/setup", protect, async (req, res) => {
@@ -10,6 +15,7 @@ router.post("/setup", protect, async (req, res) => {
     const role = String(req.body?.role || "Frontend Developer").trim();
     const type = String(req.body?.type || "Technical").trim();
     const difficulty = String(req.body?.difficulty || "Medium").trim();
+
     const totalQuestions = Math.min(
       Math.max(Number(req.body?.questions || req.body?.totalQuestions || 10), 1),
       20
@@ -39,7 +45,7 @@ router.post("/setup", protect, async (req, res) => {
   }
 });
 
-// POST /api/interviews - Save completed interview for authenticated user
+// POST /api/interviews - Save completed interview and generate AI feedback
 router.post("/", protect, async (req, res) => {
   try {
     const {
@@ -59,9 +65,39 @@ router.post("/", protect, async (req, res) => {
       });
     }
 
-    const numericScore = Math.min(Math.max(Number(score) || 0, 0), 100);
-    const numericCount = Math.max(Number(totalQuestions) || 1, 1);
+    const numericScore = Math.min(
+      Math.max(Number(score) || 0, 0),
+      100
+    );
 
+    const numericCount = Math.max(
+      Number(totalQuestions) || 1,
+      1
+    );
+
+    const safeResponses = Array.isArray(responses)
+      ? responses.map((item) => ({
+          question: String(item.question || ""),
+          answer: String(item.answer || ""),
+          score: Math.min(
+            Math.max(Number(item.score) || 0, 0),
+            100
+          ),
+          wordCount:
+            Number(item.wordCount) ||
+            String(item.answer || "").trim().split(/\s+/).filter(Boolean).length,
+          feedback: String(item.feedback || ""),
+          strengths: Array.isArray(item.strengths)
+            ? item.strengths
+            : [],
+          improvements: Array.isArray(item.improvements)
+            ? item.improvements
+            : [],
+          improvedAnswer: String(item.improvedAnswer || ""),
+        }))
+      : [];
+
+    // First save interview so the user's attempt is not lost
     const interview = await Interview.create({
       user: req.user._id,
       role: String(role).trim(),
@@ -78,25 +114,82 @@ router.post("/", protect, async (req, res) => {
           : numericScore >= 40
           ? "Average"
           : "Keep Practicing"),
-      responses: Array.isArray(responses) ? responses : [],
+      responses: safeResponses,
       date: date ? new Date(date) : new Date(),
     });
 
-    return res.status(201).json({
-      message: "Interview saved successfully",
-      interview: {
-        id: interview._id,
+    // Generate AI feedback after saving the interview
+    try {
+      const aiResult = await generateInterviewFeedback({
         role: interview.role,
         type: interview.type,
         difficulty: interview.difficulty,
-        totalQuestions: interview.totalQuestions,
-        score: interview.score,
-        performance: interview.performance,
-        responses: interview.responses,
-        date: interview.date,
-        createdAt: interview.createdAt,
-      },
-    });
+        responses: safeResponses,
+      });
+
+      // Save AI-generated feedback in MongoDB
+      interview.score = aiResult.overallScore;
+
+      interview.performance =
+        aiResult.overallScore >= 80
+          ? "Excellent"
+          : aiResult.overallScore >= 60
+          ? "Good"
+          : aiResult.overallScore >= 40
+          ? "Average"
+          : "Keep Practicing";
+
+      interview.responses = aiResult.responses;
+
+      interview.aiFeedback = {
+        overallScore: aiResult.overallScore,
+        summary: aiResult.summary || "",
+        strengths: aiResult.strengths || [],
+        weaknesses: aiResult.weaknesses || [],
+        suggestions: aiResult.suggestions || [],
+        generatedAt: new Date(),
+      };
+
+      await interview.save();
+
+      return res.status(201).json({
+        message: "Interview saved and AI feedback generated successfully",
+        interview: {
+          id: interview._id,
+          role: interview.role,
+          type: interview.type,
+          difficulty: interview.difficulty,
+          totalQuestions: interview.totalQuestions,
+          score: interview.score,
+          performance: interview.performance,
+          responses: interview.responses,
+          aiFeedback: interview.aiFeedback,
+          date: interview.date,
+          createdAt: interview.createdAt,
+        },
+      });
+    } catch (aiError) {
+      console.error("AI Feedback Error:", aiError.message);
+
+      return res.status(201).json({
+        message: "Interview saved successfully, but AI feedback could not be generated",
+        aiFeedbackAvailable: false,
+        aiFeedbackError: aiError.message,
+        interview: {
+          id: interview._id,
+          role: interview.role,
+          type: interview.type,
+          difficulty: interview.difficulty,
+          totalQuestions: interview.totalQuestions,
+          score: interview.score,
+          performance: interview.performance,
+          responses: interview.responses,
+          aiFeedback: null,
+          date: interview.date,
+          createdAt: interview.createdAt,
+        },
+      });
+    }
   } catch (error) {
     return res.status(500).json({
       message: error.message || "Failed to save interview",
@@ -112,15 +205,20 @@ router.get("/dashboard", protect, async (req, res) => {
       .lean();
 
     const totalInterviews = interviews.length;
+
     const avgScorePct =
       totalInterviews > 0
-        ? interviews.reduce((sum, item) => sum + Number(item.score || 0), 0) /
-          totalInterviews
+        ? interviews.reduce(
+            (sum, item) => sum + Number(item.score || 0),
+            0
+          ) / totalInterviews
         : 0;
+
     const bestScorePct =
       totalInterviews > 0
         ? Math.max(...interviews.map((item) => Number(item.score || 0)))
         : 0;
+
     const totalQuestionsAnswered = interviews.reduce(
       (sum, item) => sum + Number(item.totalQuestions || 0),
       0
@@ -135,6 +233,7 @@ router.get("/dashboard", protect, async (req, res) => {
       score: item.score,
       performance: item.performance,
       responses: item.responses || [],
+      aiFeedback: item.aiFeedback || null,
       date: item.date || item.createdAt,
     }));
 
@@ -150,7 +249,9 @@ router.get("/dashboard", protect, async (req, res) => {
         bestScorePct: Math.round(bestScorePct),
         hoursPracticed:
           totalInterviews > 0
-            ? Number(Math.max(0.2, (totalQuestionsAnswered * 4) / 60).toFixed(1))
+            ? Number(
+                Math.max(0.2, (totalQuestionsAnswered * 4) / 60).toFixed(1)
+              )
             : 0,
       },
       interviews: formattedInterviews,
@@ -179,6 +280,7 @@ router.get("/", protect, async (req, res) => {
         score: item.score,
         performance: item.performance,
         responses: item.responses || [],
+        aiFeedback: item.aiFeedback || null,
         date: item.date || item.createdAt,
       })),
     });
@@ -203,7 +305,9 @@ router.delete("/:id", protect, async (req, res) => {
       });
     }
 
-    return res.json({ message: "Interview deleted successfully" });
+    return res.json({
+      message: "Interview deleted successfully",
+    });
   } catch (error) {
     return res.status(500).json({
       message: error.message || "Failed to delete interview",
