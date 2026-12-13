@@ -2113,17 +2113,17 @@ a {
     opacity: 1;
     transform: none;
   }
-
-  .hero-slide-item.is-active .hero-image-frame {
+  .hero-slide-item.is-active .hero-image-frame{
     animation: none !important;
   }
 
   .hero-dot-progress {
     animation: none !important;
   }
-
-  .reveal-section {
+  
+  .reveal-section{
     opacity: 1;
     transform: none;
   }
 }
+

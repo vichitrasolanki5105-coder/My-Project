@@ -4,8 +4,13 @@ const multer = require("multer");
 const pdf = require("pdf-parse");
 const { protect } = require("../middleware/authMiddleware");
 
+const {
+  generateResumeQuestions,
+} = require("../services/aiService");
+
 const router = express.Router();
 
+// Resume Schema
 const resumeSchema = new mongoose.Schema(
   {
     user: {
@@ -33,6 +38,7 @@ const resumeSchema = new mongoose.Schema(
 const Resume =
   mongoose.models.Resume || mongoose.model("Resume", resumeSchema);
 
+// Multer Storage
 const storage = multer.memoryStorage();
 
 const upload = multer({
@@ -52,6 +58,7 @@ const upload = multer({
   },
 });
 
+// Skills List
 const skillKeywords = [
   "Java",
   "JavaScript",
@@ -81,6 +88,7 @@ const skillKeywords = [
   "Communication",
 ];
 
+// Extract Resume Sections
 function extractSection(text, headings) {
   const lines = text.split(/\r?\n/);
   const results = [];
@@ -118,6 +126,7 @@ function extractSection(text, headings) {
   return results;
 }
 
+// Analyze Resume
 function analyzeResume(text) {
   const lowerText = text.toLowerCase();
 
@@ -153,6 +162,7 @@ function analyzeResume(text) {
 }
 
 // POST /api/resume/upload
+// Upload and analyze PDF Resume
 router.post("/upload", protect, upload.single("resume"), async (req, res) => {
   try {
     if (!req.file) {
@@ -172,11 +182,13 @@ router.post("/upload", protect, upload.single("resume"), async (req, res) => {
     }
 
     const parsedPDF = await pdf(req.file.buffer);
+
     const extractedText = String(parsedPDF.text || "").trim();
 
     if (extractedText.length < 30) {
       return res.status(400).json({
-        message: "Could not extract enough text from this PDF. Please upload a text-based PDF.",
+        message:
+          "Could not extract enough text from this PDF. Please upload a text-based PDF.",
       });
     }
 
@@ -219,7 +231,73 @@ router.post("/upload", protect, upload.single("resume"), async (req, res) => {
   }
 });
 
+// POST /api/resume/questions
+// Generate personalized interview questions using uploaded resume
+router.post("/questions", protect, async (req, res) => {
+  try {
+    const {
+      role,
+      type,
+      difficulty,
+      totalQuestions,
+    } = req.body || {};
+
+    if (!role || !type || !difficulty) {
+      return res.status(400).json({
+        message: "Role, interview type and difficulty are required.",
+      });
+    }
+
+    // Find logged-in user's resume
+    const resume = await Resume.findOne({
+      user: req.user._id,
+    });
+
+    if (!resume) {
+      return res.status(404).json({
+        message: "Please upload your resume before generating questions.",
+      });
+    }
+
+    // Generate questions using AI
+    const questions = await generateResumeQuestions({
+      role: String(role).trim(),
+      type: String(type).trim(),
+      difficulty: String(difficulty).trim(),
+      totalQuestions: Math.min(
+        Math.max(Number(totalQuestions) || 5, 1),
+        20
+      ),
+      resumeText: resume.extractedText,
+    });
+
+    return res.status(200).json({
+      message: "Resume-based questions generated successfully.",
+      config: {
+        role,
+        type,
+        difficulty,
+        totalQuestions: questions.length,
+      },
+      resumeAnalysis: {
+        skills: resume.skills,
+        education: resume.education,
+        projects: resume.projects,
+        experience: resume.experience,
+      },
+      questions,
+    });
+  } catch (error) {
+    console.error("Resume Questions Error:", error);
+
+    return res.status(500).json({
+      message: error.message || "Failed to generate resume-based questions.",
+    });
+  }
+});
+
 // GET /api/resume
+// Get logged-in user's resume
 router.get("/", protect, async (req, res) => {
   try {
     const resume = await Resume.findOne({
@@ -241,6 +319,7 @@ router.get("/", protect, async (req, res) => {
 });
 
 // DELETE /api/resume
+// Delete logged-in user's resume
 router.delete("/", protect, async (req, res) => {
   try {
     const deleted = await Resume.findOneAndDelete({
@@ -263,7 +342,7 @@ router.delete("/", protect, async (req, res) => {
   }
 });
 
-// Multer and PDF errors
+// Multer and PDF Errors
 router.use((error, req, res, next) => {
   if (error instanceof multer.MulterError) {
     return res.status(400).json({
