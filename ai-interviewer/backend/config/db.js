@@ -10,6 +10,7 @@ let connectPromise = null;
 let hasConnectedOnce = false;
 let dnsFallbackApplied = false;
 let listenersRegistered = false;
+let lastErrorMessage = "";
 
 /**
  * Redacts username/password from a MongoDB URI before logging.
@@ -48,6 +49,7 @@ function logMongoError(prefix, error) {
   const code = error?.code ?? error?.errorResponse?.code ?? "N/A";
   const name = error?.name || "Error";
   const message = error?.message || "Unknown error";
+  lastErrorMessage = message;
 
   console.error(`${prefix} [${name} | code: ${code}]: ${message}`);
 
@@ -97,14 +99,14 @@ function scheduleReconnect(lastError) {
 
   if (isNonTransientError(lastError)) {
     console.error(
-      "[MongoDB] Stopped automatic retries: Atlas rejected the connection (IP not whitelisted, cluster paused, or invalid credentials)."
+      "[MongoDB] Stopped background retries: Atlas rejected the connection (IP not whitelisted, cluster paused, or invalid credentials)."
     );
     return;
   }
 
   if (retryAttempt >= MAX_RETRY_ATTEMPTS) {
     console.error(
-      `[MongoDB] Stopped automatic retries after ${MAX_RETRY_ATTEMPTS} failed attempts. Resolve the error above and restart the server.`
+      `[MongoDB] Stopped background retries after ${MAX_RETRY_ATTEMPTS} failed attempts.`
     );
     return;
   }
@@ -131,6 +133,7 @@ function registerConnectionListeners() {
   mongoose.connection.on("connected", () => {
     hasConnectedOnce = true;
     retryAttempt = 0;
+    lastErrorMessage = "";
     if (reconnectTimer) {
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
@@ -141,6 +144,7 @@ function registerConnectionListeners() {
 
   mongoose.connection.on("reconnected", () => {
     retryAttempt = 0;
+    lastErrorMessage = "";
     console.log("MongoDB Reconnected Successfully!");
   });
 
@@ -162,9 +166,8 @@ function registerConnectionListeners() {
 async function connectDB() {
   const uri = process.env.MONGO_URI || process.env.MONGODB_URI;
   if (!uri) {
-    console.error(
-      "FATAL: MONGO_URI (or MONGODB_URI) is missing in backend/.env"
-    );
+    lastErrorMessage = "MONGO_URI (or MONGODB_URI) is missing in backend/.env";
+    console.error(`FATAL: ${lastErrorMessage}`);
     return false;
   }
 
@@ -183,6 +186,11 @@ async function connectDB() {
     return connectPromise;
   }
 
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+
   configureDnsResilience(false);
 
   const options = {
@@ -192,11 +200,8 @@ async function connectDB() {
     socketTimeoutMS: 45000,
     heartbeatFrequencyMS: 10000,
     maxPoolSize: 10,
-    minPoolSize: 1,
     family: 4,
     tls: true,
-    retryWrites: true,
-    retryReads: true,
   };
 
   connectPromise = mongoose
@@ -204,6 +209,7 @@ async function connectDB() {
     .then(() => {
       hasConnectedOnce = true;
       retryAttempt = 0;
+      lastErrorMessage = "";
       connectPromise = null;
       return true;
     })
@@ -243,6 +249,10 @@ function getDBStatus() {
   return states[mongoose.connection.readyState] || "unknown";
 }
 
+function getLastError() {
+  return lastErrorMessage;
+}
+
 async function closeDB() {
   hasConnectedOnce = false;
   if (reconnectTimer) {
@@ -258,6 +268,7 @@ module.exports = {
   connectDB,
   isDBConnected,
   getDBStatus,
+  getLastError,
   closeDB,
   logMongoError,
 };

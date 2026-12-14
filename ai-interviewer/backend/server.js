@@ -6,6 +6,7 @@ const {
   connectDB,
   isDBConnected,
   getDBStatus,
+  getLastError,
   closeDB,
 } = require("./config/db");
 const authRoutes = require("./routes/authRoutes");
@@ -38,19 +39,26 @@ app.use(
 
 app.use(express.json({ limit: "2mb" }));
 
-// Initiate resilient MongoDB connection with automatic retry
+// Initiate MongoDB connection on startup
 connectDB();
 
-// Fail fast with 503 if DB is currently disconnected/reconnecting
-app.use("/api", (req, res, next) => {
-  if (!isDBConnected()) {
-    return res.status(503).json({
-      message:
-        "Database is temporarily unavailable and reconnecting. Please try again in a moment.",
-      dbState: getDBStatus(),
-    });
+// Ensure MongoDB is connected before executing API routes (awaits in-flight or reconnects on demand)
+app.use("/api", async (req, res, next) => {
+  if (isDBConnected()) {
+    return next();
   }
-  return next();
+
+  const connected = await connectDB();
+  if (connected && isDBConnected()) {
+    return next();
+  }
+
+  return res.status(503).json({
+    message:
+      "Database is temporarily unavailable and reconnecting. Please try again in a moment.",
+    dbState: getDBStatus(),
+    details: getLastError() || undefined,
+  });
 });
 
 // API Routes
