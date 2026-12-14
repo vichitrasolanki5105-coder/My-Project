@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Brain,
   Code2,
@@ -17,9 +17,18 @@ import {
   Gauge,
   ShieldCheck,
   AlertCircle,
+  FileText,
+  Upload,
+  Trash2,
 } from "lucide-react";
 
-import { setupInterviewApi } from "../utils/api";
+import {
+  setupInterviewApi,
+  getResumeApi,
+  uploadResumeApi,
+  deleteResumeApi,
+  generateResumeQuestionsApi,
+} from "../utils/api";
 import "./InterviewSetup.css";
 
 const ROLE_OPTIONS = [
@@ -52,38 +61,159 @@ const DIFFICULTY_OPTIONS = [
   { value: "Hard", desc: "Deep & challenging", tone: "tone-hard" },
 ];
 
-const QUESTION_OPTIONS = [
-  { value: "5", label: "5 Questions", mins: "~8 min" },
-  { value: "10", label: "10 Questions", mins: "~15 min" },
-  { value: "15", label: "15 Questions", mins: "~22 min" },
-  { value: "20", label: "20 Questions", mins: "~30 min" },
-];
+const QUESTION_PRESETS = ["5", "10", "15", "20"];
+const MAX_PDF_BYTES = 5 * 1024 * 1024;
 
 export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
   const [role, setRole] = useState("Frontend Developer");
   const [type, setType] = useState("Technical");
   const [difficulty, setDifficulty] = useState("Medium");
   const [questions, setQuestions] = useState("10");
+
+  const [questionSource, setQuestionSource] = useState("standard");
+  const [resume, setResume] = useState(null);
+  const [resumeLoading, setResumeLoading] = useState(true);
+  const [resumeBusy, setResumeBusy] = useState(false);
+  const [resumeError, setResumeError] = useState("");
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const selectedQuestionObj =
-    QUESTION_OPTIONS.find((q) => q.value === questions) || QUESTION_OPTIONS[1];
+  useEffect(() => {
+    let active = true;
+    getResumeApi()
+      .then((data) => {
+        if (!active) return;
+        setResume(data?.resume || null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err.status === 401 && onAuthExpired) {
+          onAuthExpired();
+          return;
+        }
+        // 404 simply means no resume uploaded yet
+        if (err.status !== 404) {
+          setResumeError(err.message || "Unable to load resume status.");
+        }
+      })
+      .finally(() => {
+        if (active) setResumeLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [onAuthExpired]);
+
+  const numericQuestions = Math.min(Math.max(Number(questions) || 10, 1), 20);
+  const estMinutes = Math.max(2, Math.round(numericQuestions * 1.5));
+
+  const handleQuestionCountInput = (val) => {
+    const parsed = Number(val);
+    if (Number.isNaN(parsed)) return;
+    const clamped = Math.min(Math.max(Math.round(parsed), 1), 20);
+    setQuestions(String(clamped));
+  };
+
+  const handleResumeUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setResumeError("");
+    if (
+      file.type !== "application/pdf" &&
+      !file.name.toLowerCase().endsWith(".pdf")
+    ) {
+      setResumeError("Only PDF files are allowed.");
+      return;
+    }
+
+    if (file.size > MAX_PDF_BYTES) {
+      setResumeError("Resume file size must not exceed 5 MB.");
+      return;
+    }
+
+    setResumeBusy(true);
+    try {
+      const data = await uploadResumeApi(file);
+      setResume(data.resume || null);
+      setQuestionSource("resume");
+    } catch (err) {
+      if (err.status === 401 && onAuthExpired) {
+        onAuthExpired();
+        return;
+      }
+      setResumeError(err.message || "Failed to upload PDF resume.");
+    } finally {
+      setResumeBusy(false);
+    }
+  };
+
+  const handleResumeDelete = async () => {
+    setResumeBusy(true);
+    setResumeError("");
+    try {
+      await deleteResumeApi();
+      setResume(null);
+      setQuestionSource("standard");
+    } catch (err) {
+      if (err.status === 401 && onAuthExpired) {
+        onAuthExpired();
+        return;
+      }
+      setResumeError(err.message || "Failed to delete resume.");
+    } finally {
+      setResumeBusy(false);
+    }
+  };
 
   const handleStart = async () => {
     setLoading(true);
     setError("");
     try {
+      if (questionSource === "resume") {
+        if (!resume) {
+          setError("Please upload your PDF resume first or switch to Role Questions.");
+          setLoading(false);
+          return;
+        }
+
+        const data = await generateResumeQuestionsApi({
+          role,
+          type,
+          difficulty,
+          totalQuestions: numericQuestions,
+        });
+
+        onStart({
+          role,
+          type,
+          difficulty,
+          questions: String(data.questions?.length || numericQuestions),
+          questionList: data.questions || [],
+          source: "resume",
+        });
+        return;
+      }
+
       const data = await setupInterviewApi({
         role,
         type,
         difficulty,
-        questions,
+        questions: String(numericQuestions),
       });
 
       onStart({
-        ...(data.config || { role, type, difficulty, questions }),
+        ...(data.config || {
+          role,
+          type,
+          difficulty,
+          questions: String(numericQuestions),
+        }),
         questionList: data.questionList || [],
+        source: "standard",
       });
     } catch (err) {
       if (err.status === 401 && onAuthExpired) {
@@ -256,35 +386,203 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
               </div>
             </div>
 
-            {/* Step 4: Number of Questions */}
+            {/* Step 4: Number of Questions (1-20) */}
             <div className="setup-block">
               <div className="setup-block-head">
                 <h2>
                   <ListChecks size={19} />
-                  <span>Number of Questions</span>
+                  <span>Number of Questions (1–20)</span>
                 </h2>
                 <span className="setup-step-tag">Step 4</span>
               </div>
 
               <div className="question-cards-grid">
-                {QUESTION_OPTIONS.map((item) => {
-                  const isSelected = questions === item.value;
+                {QUESTION_PRESETS.map((preset) => {
+                  const isSelected = String(numericQuestions) === preset;
+                  const mins = `~${Math.max(2, Math.round(Number(preset) * 1.5))} min`;
                   return (
                     <button
                       type="button"
-                      key={item.value}
+                      key={preset}
                       disabled={loading}
                       className={`question-card ${isSelected ? "selected" : ""}`}
-                      onClick={() => setQuestions(item.value)}
+                      onClick={() => setQuestions(preset)}
                     >
-                      <strong>{item.label}</strong>
+                      <strong>{preset} Questions</strong>
                       <span>
                         <Clock size={12} />
-                        {item.mins}
+                        {mins}
                       </span>
                     </button>
                   );
                 })}
+              </div>
+
+              <div className="question-custom-row">
+                <label htmlFor="custom-question-count">
+                  Custom count (1–20):
+                </label>
+                <input
+                  id="custom-question-count"
+                  type="range"
+                  min="1"
+                  max="20"
+                  disabled={loading}
+                  value={numericQuestions}
+                  onChange={(e) => handleQuestionCountInput(e.target.value)}
+                />
+                <input
+                  type="number"
+                  min="1"
+                  max="20"
+                  aria-label="Custom number of questions"
+                  disabled={loading}
+                  value={numericQuestions}
+                  onChange={(e) => handleQuestionCountInput(e.target.value)}
+                  className="question-number-input"
+                />
+              </div>
+            </div>
+
+            {/* Step 5: Optional Resume Upload & Personalized Questions */}
+            <div className="setup-block">
+              <div className="setup-block-head">
+                <h2>
+                  <FileText size={19} />
+                  <span>Question Mode &amp; PDF Resume</span>
+                </h2>
+                <span className="setup-step-tag">Optional</span>
+              </div>
+
+              <div className="type-cards-grid">
+                <button
+                  type="button"
+                  disabled={loading}
+                  className={`type-card ${
+                    questionSource === "standard" ? "selected" : ""
+                  }`}
+                  onClick={() => setQuestionSource("standard")}
+                >
+                  <div className="type-card-top">
+                    <div className="type-card-icon">
+                      <Code2 size={18} />
+                    </div>
+                    {questionSource === "standard" && (
+                      <span className="type-card-check" aria-hidden="true">
+                        <Check size={13} />
+                      </span>
+                    )}
+                  </div>
+                  <strong>Role Question Bank</strong>
+                  <span>Curated technical &amp; HR prompts for {role}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={loading}
+                  className={`type-card ${
+                    questionSource === "resume" ? "selected" : ""
+                  }`}
+                  onClick={() => setQuestionSource("resume")}
+                >
+                  <div className="type-card-top">
+                    <div className="type-card-icon">
+                      <Sparkles size={18} />
+                    </div>
+                    {questionSource === "resume" && (
+                      <span className="type-card-check" aria-hidden="true">
+                        <Check size={13} />
+                      </span>
+                    )}
+                  </div>
+                  <strong>Resume Personalized AI</strong>
+                  <span>
+                    Tailored from your uploaded resume skills &amp; projects
+                  </span>
+                </button>
+              </div>
+
+              <div className="setup-resume-box">
+                {resumeLoading ? (
+                  <p className="setup-resume-hint">Checking saved resume...</p>
+                ) : resume ? (
+                  <div className="setup-resume-info">
+                    <div className="setup-resume-meta">
+                      <FileText size={18} />
+                      <div>
+                        <strong>{resume.fileName}</strong>
+                        <span>
+                          {resume.skills?.length || 0} skills •{" "}
+                          {resume.projects?.length || 0} projects •{" "}
+                          {resume.experience?.length || 0} experience lines
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="setup-resume-actions">
+                      <label className="setup-upload-btn">
+                        <Upload size={14} />
+                        <span>{resumeBusy ? "Uploading..." : "Replace PDF"}</span>
+                        <input
+                          type="file"
+                          accept=".pdf,application/pdf"
+                          disabled={resumeBusy || loading}
+                          onChange={handleResumeUpload}
+                          hidden
+                        />
+                      </label>
+
+                      <button
+                        type="button"
+                        className="setup-delete-resume-btn"
+                        disabled={resumeBusy || loading}
+                        onClick={handleResumeDelete}
+                      >
+                        <Trash2 size={14} />
+                        <span>Delete</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="setup-resume-empty">
+                    <div>
+                      <strong>Upload PDF Resume (Max 5 MB)</strong>
+                      <span>
+                        Extract skills, education, projects &amp; experience for
+                        personalized AI questions.
+                      </span>
+                    </div>
+
+                    <label className="setup-upload-btn">
+                      <Upload size={14} />
+                      <span>{resumeBusy ? "Uploading..." : "Upload PDF"}</span>
+                      <input
+                        type="file"
+                        accept=".pdf,application/pdf"
+                        disabled={resumeBusy || loading}
+                        onChange={handleResumeUpload}
+                        hidden
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {resume?.skills?.length > 0 && (
+                  <div className="setup-skills-tags">
+                    {resume.skills.slice(0, 8).map((skill) => (
+                      <span key={skill} className="setup-skill-pill">
+                        {skill}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {resumeError && (
+                  <div className="setup-error-banner" role="alert">
+                    <AlertCircle size={15} />
+                    <span>{resumeError}</span>
+                  </div>
+                )}
               </div>
             </div>
           </section>
@@ -317,18 +615,26 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
               </div>
               <div className="summary-row">
                 <span>Questions</span>
-                <strong>{questions} Prompts</strong>
+                <strong>{numericQuestions} Prompts</strong>
+              </div>
+              <div className="summary-row">
+                <span>Question Source</span>
+                <strong>
+                  {questionSource === "resume"
+                    ? "AI From Resume"
+                    : "Role Question Bank"}
+                </strong>
               </div>
               <div className="summary-row">
                 <span>Estimated Time</span>
-                <strong>{selectedQuestionObj.mins}</strong>
+                <strong>~{estMinutes} min</strong>
               </div>
             </div>
 
             <div className="summary-perks">
               <div className="summary-perk">
                 <ShieldCheck size={16} />
-                <span>Instant feedback &amp; score breakdown</span>
+                <span>AI evaluation, strengths &amp; improved answers</span>
               </div>
               <div className="summary-perk">
                 <Sparkles size={16} />
@@ -346,7 +652,7 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
             <button
               type="button"
               className="setup-start-btn"
-              disabled={loading}
+              disabled={loading || resumeBusy}
               onClick={handleStart}
             >
               <span>{loading ? "Preparing Questions..." : "Start Interview"}</span>

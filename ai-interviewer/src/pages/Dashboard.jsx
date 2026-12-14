@@ -15,19 +15,26 @@ import {
   Trash2,
   RefreshCw,
   AlertCircle,
+  Upload,
+  X,
+  Eye,
+  CheckCircle,
 } from "lucide-react";
 
 import {
   getDashboardHistory,
   deleteInterviewHistory,
 } from "../utils/interviewHistory";
+import {
+  getResumeApi,
+  uploadResumeApi,
+  deleteResumeApi,
+} from "../utils/api";
 import "./Dashboard.css";
 
 const SKILL_COLORS = ["#7c3aed", "#38bdf8", "#10b981", "#f59e0b"];
+const MAX_PDF_BYTES = 5 * 1024 * 1024;
 
-/**
- * Formats a user display name cleanly (capitalized first word).
- */
 function formatDisplayName(rawName) {
   if (!rawName || typeof rawName !== "string") return "Candidate";
   const cleaned = rawName.trim().split(/[\s._-]+/)[0];
@@ -46,9 +53,6 @@ function formatDateLabel(rawDate) {
   });
 }
 
-/**
- * Builds SVG smooth line + area path coordinates from trend data (0..10 scale).
- */
 function buildChartGeometry(points, width, height, padX, padY) {
   const usableW = width - padX * 2;
   const usableH = height - padY * 2;
@@ -94,6 +98,12 @@ export default function Dashboard({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [deletingId, setDeletingId] = useState(null);
+  const [selectedInterview, setSelectedInterview] = useState(null);
+
+  const [resume, setResume] = useState(null);
+  const [resumeLoading, setResumeLoading] = useState(true);
+  const [resumeBusy, setResumeBusy] = useState(false);
+  const [resumeError, setResumeError] = useState("");
 
   const [showAllHistory, setShowAllHistory] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -142,6 +152,21 @@ export default function Dashboard({
         if (active) setLoading(false);
       });
 
+    getResumeApi()
+      .then((data) => {
+        if (!active) return;
+        setResume(data?.resume || null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err.status !== 404 && err.status !== 401) {
+          setResumeError(err.message || "Failed to load resume.");
+        }
+      })
+      .finally(() => {
+        if (active) setResumeLoading(false);
+      });
+
     return () => {
       active = false;
     };
@@ -151,12 +176,60 @@ export default function Dashboard({
     setDeletingId(id);
     try {
       await deleteInterviewHistory(id);
+      if (selectedInterview?.id === id) setSelectedInterview(null);
       setHistory((prev) => prev.filter((item) => item.id !== id));
       await loadDashboard();
     } catch (err) {
       setError(err.message || "Unable to delete interview.");
     } finally {
       setDeletingId(null);
+    }
+  };
+
+  const handleResumeUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setResumeError("");
+    if (
+      file.type !== "application/pdf" &&
+      !file.name.toLowerCase().endsWith(".pdf")
+    ) {
+      setResumeError("Only PDF files are allowed.");
+      return;
+    }
+
+    if (file.size > MAX_PDF_BYTES) {
+      setResumeError("Resume file size must not exceed 5 MB.");
+      return;
+    }
+
+    setResumeBusy(true);
+    try {
+      const data = await uploadResumeApi(file);
+      setResume(data.resume || null);
+    } catch (err) {
+      if (err.status === 401 && onLogout) {
+        onLogout();
+        return;
+      }
+      setResumeError(err.message || "Failed to upload resume.");
+    } finally {
+      setResumeBusy(false);
+    }
+  };
+
+  const handleResumeDelete = async () => {
+    setResumeBusy(true);
+    setResumeError("");
+    try {
+      await deleteResumeApi();
+      setResume(null);
+    } catch (err) {
+      setResumeError(err.message || "Failed to delete resume.");
+    } finally {
+      setResumeBusy(false);
     }
   };
 
@@ -467,7 +540,7 @@ export default function Dashboard({
           </article>
         </section>
 
-        {/* Middle Analytics Row: Performance Line Chart + Top Skills Donut */}
+        {/* Middle Analytics Row */}
         <section className="analytics-grid">
           <article className="analytics-card performance-card">
             <div className="card-header-row">
@@ -652,6 +725,88 @@ export default function Dashboard({
           </article>
         </section>
 
+        {/* Resume Manager Card */}
+        <section className="analytics-card dash-resume-card">
+          <div className="card-header-row">
+            <div>
+              <h2>My Resume</h2>
+              <span className="sample-note">
+                Upload a PDF resume (max 5 MB) for personalized interview questions
+              </span>
+            </div>
+
+            <div className="dash-resume-actions">
+              <label className="dash-upload-btn">
+                <Upload size={14} />
+                <span>
+                  {resumeBusy
+                    ? "Uploading..."
+                    : resume
+                    ? "Replace PDF"
+                    : "Upload PDF"}
+                </span>
+                <input
+                  type="file"
+                  accept=".pdf,application/pdf"
+                  disabled={resumeBusy}
+                  onChange={handleResumeUpload}
+                  hidden
+                />
+              </label>
+
+              {resume && (
+                <button
+                  type="button"
+                  className="recent-delete-btn"
+                  aria-label="Delete uploaded resume"
+                  disabled={resumeBusy}
+                  onClick={handleResumeDelete}
+                >
+                  <Trash2 size={15} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {resumeError && (
+            <div className="dashboard-error-banner" role="alert">
+              <AlertCircle size={16} />
+              <span>{resumeError}</span>
+            </div>
+          )}
+
+          {resumeLoading ? (
+            <div className="dash-resume-empty">Checking uploaded resume...</div>
+          ) : resume ? (
+            <div className="dash-resume-summary">
+              <div className="dash-resume-file">
+                <FileText size={18} />
+                <strong>{resume.fileName}</strong>
+                <span>
+                  {resume.skills?.length || 0} skills •{" "}
+                  {resume.education?.length || 0} education •{" "}
+                  {resume.projects?.length || 0} projects •{" "}
+                  {resume.experience?.length || 0} experience
+                </span>
+              </div>
+
+              {resume.skills?.length > 0 && (
+                <div className="dash-resume-skills">
+                  {resume.skills.map((skill) => (
+                    <span key={skill} className="dash-skill-tag">
+                      {skill}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="dash-resume-empty">
+              No resume uploaded yet. Upload your PDF here or during Interview Setup.
+            </div>
+          )}
+        </section>
+
         {/* Recent Interviews Card */}
         <section className="analytics-card recent-card" id="recent-interviews">
           <div className="card-header-row">
@@ -720,6 +875,15 @@ export default function Dashboard({
 
                     <button
                       type="button"
+                      className="recent-view-btn"
+                      aria-label={`View ${item.role} details`}
+                      onClick={() => setSelectedInterview(item)}
+                    >
+                      <Eye size={15} />
+                    </button>
+
+                    <button
+                      type="button"
                       className="recent-delete-btn"
                       aria-label={`Delete ${item.role} interview`}
                       disabled={deletingId === item.id}
@@ -734,6 +898,77 @@ export default function Dashboard({
           )}
         </section>
       </main>
+
+      {/* Interview Details Modal */}
+      {selectedInterview && (
+        <div
+          className="dash-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setSelectedInterview(null)}
+        >
+          <div className="dash-modal" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="dash-modal-close"
+              aria-label="Close details"
+              onClick={() => setSelectedInterview(null)}
+            >
+              <X size={18} />
+            </button>
+
+            <span className="skills-pill">
+              {selectedInterview.type} • {selectedInterview.difficulty}
+            </span>
+            <h2>{selectedInterview.role} Interview</h2>
+            <p className="dash-modal-sub">
+              {formatDateLabel(selectedInterview.date)} • Score:{" "}
+              <strong>{selectedInterview.score}%</strong> (
+              {selectedInterview.performance})
+            </p>
+
+            {selectedInterview.aiFeedback?.summary && (
+              <div className="dash-modal-ai-box">
+                <strong>AI Summary</strong>
+                <p>{selectedInterview.aiFeedback.summary}</p>
+              </div>
+            )}
+
+            <div className="dash-modal-responses">
+              {(selectedInterview.responses || []).length === 0 ? (
+                <p className="dash-resume-empty">
+                  No individual question details saved for this session.
+                </p>
+              ) : (
+                selectedInterview.responses.map((resp, idx) => (
+                  <div className="dash-resp-card" key={idx}>
+                    <div className="dash-resp-head">
+                      <span>Question {idx + 1}</span>
+                      <strong>{resp.score}/100</strong>
+                    </div>
+                    <h4>{resp.question}</h4>
+                    <p className="dash-resp-answer">
+                      <strong>Your Answer:</strong>{" "}
+                      {resp.answer || "No answer provided."}
+                    </p>
+                    {resp.feedback && (
+                      <p className="dash-resp-feedback">
+                        <CheckCircle size={14} />
+                        <span>{resp.feedback}</span>
+                      </p>
+                    )}
+                    {resp.improvedAnswer && (
+                      <p className="dash-resp-improved">
+                        <strong>Improved Answer:</strong> {resp.improvedAnswer}
+                      </p>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

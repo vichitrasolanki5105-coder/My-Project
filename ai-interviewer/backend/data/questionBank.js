@@ -134,30 +134,52 @@ const HR_QUESTIONS = [
   "What questions would you ask an interviewer to evaluate a team or role?",
 ];
 
+function shuffleArray(items) {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 /**
- * Selects tailored questions based on role, type, difficulty, and count.
+ * Selects varied, non-repeating tailored questions based on role, type, difficulty, and count.
  */
 function getQuestionsForSetup({ role, type, difficulty, totalQuestions }) {
   const count = Math.min(Math.max(Number(totalQuestions) || 5, 1), 20);
 
   if (String(type).toLowerCase() === "hr") {
-    return HR_QUESTIONS.slice(0, count);
+    const pool =
+      difficulty === "Hard"
+        ? [...HR_QUESTIONS.slice(8), ...HR_QUESTIONS.slice(0, 8)]
+        : difficulty === "Medium"
+        ? [...HR_QUESTIONS.slice(4), ...HR_QUESTIONS.slice(0, 4)]
+        : HR_QUESTIONS;
+    return shuffleArray(pool).slice(0, count);
   }
 
   const roleQuestions =
-    ROLE_TECHNICAL_QUESTIONS[role] || ROLE_TECHNICAL_QUESTIONS["Full Stack Developer"];
+    ROLE_TECHNICAL_QUESTIONS[role] ||
+    ROLE_TECHNICAL_QUESTIONS["Full Stack Developer"];
 
-  const combined = [...roleQuestions, ...GENERAL_TECHNICAL_QUESTIONS];
-
-  // Order subtly by difficulty: Hard starts deeper in the pool, Easy starts with core prompts
-  const ordered =
+  // Prioritize role-specific pool, shuffled so each session feels fresh
+  const primaryPool =
     difficulty === "Hard"
-      ? [...combined.slice(5), ...combined.slice(0, 5)]
+      ? shuffleArray(roleQuestions.slice(5)).concat(
+          shuffleArray(roleQuestions.slice(0, 5))
+        )
       : difficulty === "Medium"
-      ? [...combined.slice(2), ...combined.slice(0, 2)]
-      : combined;
+      ? shuffleArray(roleQuestions.slice(2)).concat(
+          shuffleArray(roleQuestions.slice(0, 2))
+        )
+      : shuffleArray(roleQuestions);
 
-  return ordered.slice(0, count);
+  const uniqueCombined = Array.from(
+    new Set([...primaryPool, ...shuffleArray(GENERAL_TECHNICAL_QUESTIONS)])
+  );
+
+  return uniqueCombined.slice(0, count);
 }
 
 module.exports = { getQuestionsForSetup };

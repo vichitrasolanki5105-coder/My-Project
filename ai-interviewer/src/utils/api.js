@@ -44,9 +44,13 @@ export function clearAuthSession() {
 }
 
 async function apiRequest(endpoint, { method = "GET", body, auth = true } = {}) {
-  const headers = {
-    "Content-Type": "application/json",
-  };
+  const isFormData =
+    typeof FormData !== "undefined" && body instanceof FormData;
+  const headers = {};
+
+  if (!isFormData) {
+    headers["Content-Type"] = "application/json";
+  }
 
   if (auth) {
     const token = getAuthToken();
@@ -63,7 +67,12 @@ async function apiRequest(endpoint, { method = "GET", body, auth = true } = {}) 
     response = await fetch(`${API_BASE_URL}${endpoint}`, {
       method,
       headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body:
+        body === undefined
+          ? undefined
+          : isFormData
+          ? body
+          : JSON.stringify(body),
     });
   } catch {
     const err = new Error(
@@ -128,6 +137,41 @@ export function getInterviewsApi() {
   return apiRequest("/interviews", { method: "GET", auth: true });
 }
 
+export function getInterviewByIdApi(id) {
+  return apiRequest(`/interviews/${id}`, { method: "GET", auth: true });
+}
+
 export function deleteInterviewApi(id) {
   return apiRequest(`/interviews/${id}`, { method: "DELETE", auth: true });
+}
+
+export function uploadResumeApi(file) {
+  const formData = new FormData();
+  formData.append("resume", file);
+  return apiRequest("/resume/upload", {
+    method: "POST",
+    body: formData,
+    auth: true,
+  });
+}
+
+export function getResumeApi() {
+  return apiRequest("/resume", { method: "GET", auth: true });
+}
+
+export function deleteResumeApi() {
+  return apiRequest("/resume", { method: "DELETE", auth: true });
+}
+
+export function generateResumeQuestionsApi({
+  role,
+  type,
+  difficulty,
+  totalQuestions,
+}) {
+  return apiRequest("/resume/questions", {
+    method: "POST",
+    body: { role, type, difficulty, totalQuestions },
+    auth: true,
+  });
 }

@@ -816,3 +816,142 @@
   cursor: not-allowed;
   transform: none;
 }
+
+.question-custom-row {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(7, 7, 17, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.question-custom-row label {
+  font-size: 12.5px;
+  color: #b5afd2;
+  white-space: nowrap;
+}
+
+.question-custom-row input[type="range"] {
+  flex: 1;
+  accent-color: #a855f7;
+  cursor: pointer;
+}
+
+.question-number-input {
+  width: 62px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(168, 85, 247, 0.35);
+  background: #0d0b1b;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.setup-resume-box {
+  margin-top: 14px;
+  padding: 15px 16px;
+  border-radius: 14px;
+  background: rgba(7, 7, 17, 0.78);
+  border: 1px solid rgba(168, 85, 247, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.setup-resume-hint {
+  font-size: 13px;
+  color: #9b95b9;
+}
+
+.setup-resume-info,
+.setup-resume-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.setup-resume-meta {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  color: #c084fc;
+}
+
+.setup-resume-meta strong,
+.setup-resume-empty strong {
+  display: block;
+  font-size: 13.5px;
+  color: #ffffff;
+}
+
+.setup-resume-meta span,
+.setup-resume-empty span {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: #938db2;
+}
+
+.setup-resume-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.setup-upload-btn,
+.setup-delete-resume-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.setup-upload-btn {
+  background: rgba(168, 85, 247, 0.16);
+  border: 1px solid rgba(192, 132, 252, 0.35);
+  color: #e9d5ff;
+}
+
+.setup-upload-btn:hover {
+  background: rgba(168, 85, 247, 0.28);
+  color: #ffffff;
+}
+
+.setup-delete-resume-btn {
+  background: rgba(244, 63, 94, 0.1);
+  border: 1px solid rgba(244, 63, 94, 0.28);
+  color: #fda4af;
+}
+
+.setup-delete-resume-btn:hover {
+  background: rgba(244, 63, 94, 0.2);
+}
+
+.setup-skills-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.setup-skill-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(168, 85, 247, 0.14);
+  border: 1px solid rgba(168, 85, 247, 0.26);
+  color: #d8b4fe;
+  font-size: 11.5px;
+  font-weight: 500;
+}

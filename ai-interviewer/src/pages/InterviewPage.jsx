@@ -12,6 +12,7 @@ import {
   Target,
   TrendingUp,
   AlertCircle,
+  Lightbulb,
 } from "lucide-react";
 
 import { saveInterviewHistory } from "../utils/interviewHistory";
@@ -124,6 +125,16 @@ function evaluateAnswer(answer) {
   };
 }
 
+function getQuestionText(item) {
+  if (typeof item === "string") return item;
+  return item?.question || "";
+}
+
+function getQuestionTopic(item) {
+  if (item && typeof item === "object" && item.topic) return item.topic;
+  return "";
+}
+
 function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   const role = details?.role || "Software Developer";
   const type = details?.type || "Technical";
@@ -150,27 +161,41 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [answers, setAnswers] = useState(Array(totalQuestions).fill(""));
   const [finished, setFinished] = useState(false);
+  const [savedInterview, setSavedInterview] = useState(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [validationError, setValidationError] = useState("");
 
   const currentAnswer = answers[currentQuestion] || "";
 
-  const results = answers.map((answer, index) => ({
-    question: questions[index],
+  const localResults = answers.map((answer, index) => ({
+    question: getQuestionText(questions[index]),
     answer,
     ...evaluateAnswer(answer),
   }));
 
-  const totalScore = results.reduce((sum, result) => sum + result.score, 0);
-  const averageScore = Math.round(totalScore / totalQuestions);
+  const totalScore = localResults.reduce((sum, result) => sum + result.score, 0);
+  const localAverageScore = Math.round(totalScore / totalQuestions);
 
-  const getPerformance = () => {
-    if (averageScore >= 80) return "Excellent";
-    if (averageScore >= 60) return "Good";
-    if (averageScore >= 40) return "Average";
+  const getPerformanceLabel = (scoreVal) => {
+    if (scoreVal >= 80) return "Excellent";
+    if (scoreVal >= 60) return "Good";
+    if (scoreVal >= 40) return "Average";
     return "Keep Practicing";
   };
+
+  const finalScore =
+    savedInterview?.score !== undefined
+      ? savedInterview.score
+      : localAverageScore;
+  const finalPerformance =
+    savedInterview?.performance || getPerformanceLabel(finalScore);
+  const displayResults =
+    Array.isArray(savedInterview?.responses) &&
+    savedInterview.responses.length > 0
+      ? savedInterview.responses
+      : localResults;
+  const aiFeedback = savedInterview?.aiFeedback || null;
 
   const handleAnswerChange = (e) => {
     if (validationError) setValidationError("");
@@ -195,15 +220,16 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     setSaving(true);
     setSaveError("");
     try {
-      await saveInterviewHistory({
+      const saved = await saveInterviewHistory({
         role,
         type,
         difficulty,
         totalQuestions,
-        score: averageScore,
-        performance: getPerformance(),
-        responses: results,
+        score: localAverageScore,
+        performance: getPerformanceLabel(localAverageScore),
+        responses: localResults,
       });
+      setSavedInterview(saved);
       setFinished(true);
     } catch (err) {
       if (err.status === 401 && onAuthExpired) {
@@ -230,10 +256,12 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     setCurrentQuestion(0);
     setSaveError("");
     setValidationError("");
+    setSavedInterview(null);
     setFinished(false);
   };
 
   const progress = ((currentQuestion + 1) / totalQuestions) * 100;
+  const currentTopic = getQuestionTopic(questions[currentQuestion]);
 
   // Result Screen
   if (finished) {
@@ -246,7 +274,9 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
             </div>
 
             <span className="result-label">
-              INTERVIEW COMPLETED • SAVED TO ACCOUNT
+              {aiFeedback
+                ? "AI EVALUATION COMPLETE • SAVED TO ACCOUNT"
+                : "INTERVIEW COMPLETED • SAVED TO ACCOUNT"}
             </span>
 
             <h1>
@@ -256,15 +286,30 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
             <p>Great job completing your practice interview!</p>
           </div>
 
+          {savedInterview?.aiFeedbackAvailable === false &&
+            savedInterview?.aiFeedbackError && (
+              <div className="ai-notice-banner" role="status">
+                <AlertCircle size={17} />
+                <span>
+                  Saved to MongoDB. AI evaluation unavailable:{" "}
+                  {savedInterview.aiFeedbackError}
+                </span>
+              </div>
+            )}
+
           <div className="result-score-card">
             <div className="score-circle">
-              <span className="score-number">{averageScore}</span>
+              <span className="score-number">{finalScore}</span>
               <span className="score-total">/100</span>
             </div>
 
-            <h2>{getPerformance()}</h2>
+            <h2>{finalPerformance}</h2>
 
-            <p>Your average practice score</p>
+            <p>
+              {aiFeedback
+                ? "Gemini AI overall interview score"
+                : "Your average practice score"}
+            </p>
           </div>
 
           <div className="result-stats">
@@ -281,7 +326,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
               <Target size={23} />
 
               <div>
-                <h3>{averageScore}%</h3>
+                <h3>{finalScore}%</h3>
                 <p>Average Score</p>
               </div>
             </div>
@@ -290,11 +335,62 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
               <TrendingUp size={23} />
 
               <div>
-                <h3>{getPerformance()}</h3>
+                <h3>{finalPerformance}</h3>
                 <p>Performance</p>
               </div>
             </div>
           </div>
+
+          {aiFeedback && (
+            <div className="ai-summary-card">
+              <div className="ai-summary-head">
+                <Sparkles size={20} />
+                <h2>AI Performance Summary</h2>
+              </div>
+
+              {aiFeedback.summary && (
+                <p className="ai-summary-text">{aiFeedback.summary}</p>
+              )}
+
+              <div className="ai-summary-columns">
+                {aiFeedback.strengths?.length > 0 && (
+                  <div className="feedback-list">
+                    <h4>Key Strengths</h4>
+                    {aiFeedback.strengths.map((item, idx) => (
+                      <p key={idx}>
+                        <CheckCircle size={15} />
+                        {item}
+                      </p>
+                    ))}
+                  </div>
+                )}
+
+                {aiFeedback.weaknesses?.length > 0 && (
+                  <div className="feedback-list improvement-list">
+                    <h4>Weaknesses</h4>
+                    {aiFeedback.weaknesses.map((item, idx) => (
+                      <p key={idx}>
+                        <AlertCircle size={15} />
+                        {item}
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {aiFeedback.suggestions?.length > 0 && (
+                <div className="feedback-list">
+                  <h4>Improvement Suggestions</h4>
+                  {aiFeedback.suggestions.map((item, idx) => (
+                    <p key={idx}>
+                      <Lightbulb size={15} />
+                      {item}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="feedback-section">
             <div className="feedback-heading">
@@ -306,7 +402,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
               </div>
             </div>
 
-            {results.map((result, index) => (
+            {displayResults.map((result, index) => (
               <div className="answer-result-card" key={index}>
                 <div className="answer-result-top">
                   <span>Question {index + 1}</span>
@@ -337,7 +433,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                   <p>{result.feedback}</p>
                 </div>
 
-                {result.strengths.length > 0 && (
+                {result.strengths?.length > 0 && (
                   <div className="feedback-list">
                     <h4>Strengths</h4>
 
@@ -350,7 +446,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                   </div>
                 )}
 
-                {result.improvements.length > 0 && (
+                {result.improvements?.length > 0 && (
                   <div className="feedback-list improvement-list">
                     <h4>Areas to Improve</h4>
 
@@ -362,6 +458,13 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                         </p>
                       )
                     )}
+                  </div>
+                )}
+
+                {result.improvedAnswer && (
+                  <div className="your-answer improved-answer-box">
+                    <h4>AI Improved Sample Answer</h4>
+                    <p>{result.improvedAnswer}</p>
                   </div>
                 )}
               </div>
@@ -423,7 +526,9 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
             InterviewAI
           </div>
 
-          <div className="interview-tag">Practice Mode</div>
+          <div className="interview-tag">
+            {details?.source === "resume" ? "Resume AI Mode" : "Practice Mode"}
+          </div>
         </div>
 
         <div className="interview-info">
@@ -466,9 +571,12 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
           <div className="question-number">
             <Sparkles size={18} />
             QUESTION {currentQuestion + 1}
+            {currentTopic && (
+              <span className="question-topic-pill">{currentTopic}</span>
+            )}
           </div>
 
-          <h1>{questions[currentQuestion]}</h1>
+          <h1>{getQuestionText(questions[currentQuestion])}</h1>
 
           <p className="question-description">
             Take your time and explain your answer clearly. Try to include
@@ -527,7 +635,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
               onClick={handleNext}
             >
               {saving
-                ? "Saving Interview..."
+                ? "Evaluating & Saving..."
                 : currentQuestion === totalQuestions - 1
                 ? "Finish Interview"
                 : "Next Question"}

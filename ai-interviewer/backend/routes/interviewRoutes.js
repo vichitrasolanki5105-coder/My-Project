@@ -1,4 +1,5 @@
 const express = require("express");
+const mongoose = require("mongoose");
 const router = express.Router();
 
 const Interview = require("../models/Interview");
@@ -291,9 +292,50 @@ router.get("/", protect, async (req, res) => {
   }
 });
 
+// GET /api/interviews/:id - Get a single user-owned interview record
+router.get("/:id", protect, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ message: "Invalid interview ID" });
+    }
+
+    const interview = await Interview.findOne({
+      _id: req.params.id,
+      user: req.user._id,
+    }).lean();
+
+    if (!interview) {
+      return res.status(404).json({ message: "Interview record not found" });
+    }
+
+    return res.json({
+      interview: {
+        id: interview._id,
+        role: interview.role,
+        type: interview.type,
+        difficulty: interview.difficulty,
+        totalQuestions: interview.totalQuestions,
+        score: interview.score,
+        performance: interview.performance,
+        responses: interview.responses || [],
+        aiFeedback: interview.aiFeedback || null,
+        date: interview.date || interview.createdAt,
+      },
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || "Failed to fetch interview details",
+    });
+  }
+});
+
 // DELETE /api/interviews/:id - Delete a user-owned interview record
 router.delete("/:id", protect, async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ message: "Invalid interview ID" });
+    }
+
     const deleted = await Interview.findOneAndDelete({
       _id: req.params.id,
       user: req.user._id,

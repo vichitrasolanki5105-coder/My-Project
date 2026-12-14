@@ -28,7 +28,7 @@ export const getDashboardHistory = async () => {
 };
 
 /**
- * Saves a completed interview session to MongoDB for the authenticated user.
+ * Saves a completed interview session (and AI feedback if available) to MongoDB.
  */
 export const saveInterviewHistory = async (interview) => {
   const payload = {
@@ -36,7 +36,13 @@ export const saveInterviewHistory = async (interview) => {
     ...interview,
   };
   const data = await saveInterviewApi(payload);
-  return data?.interview || null;
+  if (!data?.interview) return null;
+
+  return {
+    ...data.interview,
+    aiFeedbackAvailable: data.aiFeedbackAvailable !== false,
+    aiFeedbackError: data.aiFeedbackError || "",
+  };
 };
 
 /**

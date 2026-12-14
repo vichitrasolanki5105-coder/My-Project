@@ -93,26 +93,28 @@ function extractSection(text, headings) {
   const lines = text.split(/\r?\n/);
   const results = [];
   let collecting = false;
+  const headingPattern = headings.map((h) => h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  const startRegex = new RegExp(`^(?:${headingPattern})\\s*(?:[:\\-–]\\s*(.*))?$`, "i");
 
   for (const line of lines) {
     const cleanLine = line.trim();
 
     if (!cleanLine) continue;
 
-    const isHeading = headings.some((heading) =>
-      new RegExp(`^${heading}\\s*:?$`, "i").test(cleanLine)
-    );
-
-    if (isHeading) {
+    const match = cleanLine.match(startRegex);
+    if (match) {
       collecting = true;
+      if (match[1] && match[1].trim()) {
+        results.push(match[1].trim());
+      }
       continue;
     }
 
     if (collecting) {
       const looksLikeNextHeading =
-        /^(skills|education|projects|experience|work experience|certifications|achievements|summary|objective)\s*:?\s*$/i.test(
+        /^(skills|technical skills|education|academic qualification|educational qualification|projects|academic projects|personal projects|experience|work experience|internship|professional experience|certifications|achievements|summary|objective)\s*[:\-–]?\s*/i.test(
           cleanLine
-        );
+        ) && cleanLine.length < 45;
 
       if (looksLikeNextHeading) {
         collecting = false;
@@ -181,7 +183,18 @@ router.post("/upload", protect, upload.single("resume"), async (req, res) => {
       });
     }
 
-    const parsedPDF = await pdf(req.file.buffer);
+    let parsedPDF;
+    try {
+      // Unpooled Buffer guarantees byteOffset === 0 for pdf-parse/pdfjs-dist
+      const pdfBuffer = Buffer.allocUnsafeSlow(req.file.buffer.length);
+      req.file.buffer.copy(pdfBuffer);
+      parsedPDF = await pdf(pdfBuffer);
+    } catch (parseErr) {
+      console.error("PDF Parse Error:", parseErr?.message || parseErr);
+      return res.status(400).json({
+        message: "Unable to parse this PDF file. Please upload a valid, unencrypted PDF.",
+      });
+    }
 
     const extractedText = String(parsedPDF.text || "").trim();
 
