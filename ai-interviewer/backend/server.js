@@ -1,8 +1,13 @@
 const express = require("express");
 const cors = require("cors");
-const mongoose = require("mongoose");
 require("dotenv").config();
 
+const {
+  connectDB,
+  isDBConnected,
+  getDBStatus,
+  closeDB,
+} = require("./config/db");
 const authRoutes = require("./routes/authRoutes");
 const interviewRoutes = require("./routes/interviewRoutes");
 const resumeRoutes = require("./routes/resumeRoutes");
@@ -33,20 +38,20 @@ app.use(
 
 app.use(express.json({ limit: "2mb" }));
 
-// MongoDB Connection
-async function connectDB() {
-  try {
-    await mongoose.connect(process.env.MONGO_URI, {
-      serverSelectionTimeoutMS: 10000,
-    });
-
-    console.log("MongoDB Connected Successfully!");
-  } catch (error) {
-    console.log("MongoDB Connection Error:", error.message);
-  }
-}
-
+// Initiate resilient MongoDB connection with automatic retry
 connectDB();
+
+// Fail fast with 503 if DB is currently disconnected/reconnecting
+app.use("/api", (req, res, next) => {
+  if (!isDBConnected()) {
+    return res.status(503).json({
+      message:
+        "Database is temporarily unavailable and reconnecting. Please try again in a moment.",
+      dbState: getDBStatus(),
+    });
+  }
+  return next();
+});
 
 // API Routes
 app.use("/api/auth", authRoutes);
@@ -57,7 +62,8 @@ app.use("/api/resume", resumeRoutes);
 app.get("/", (req, res) => {
   res.json({
     message: "InterviewAI Backend is Running Successfully!",
-    dbConnected: mongoose.connection.readyState === 1,
+    dbConnected: isDBConnected(),
+    dbState: getDBStatus(),
   });
 });
 
@@ -77,6 +83,20 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`InterviewAI Server running on port ${PORT}`);
 });
+
+async function shutdown(signal) {
+  console.log(`${signal} received. Closing HTTP server and MongoDB connection...`);
+  server.close(async () => {
+    try {
+      await closeDB();
+    } finally {
+      process.exit(0);
+    }
+  });
+}
+
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));
