@@ -1,17 +1,88 @@
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+const path = require("path");
+const dotenv = require("dotenv");
 
-const GEMINI_MODEL =
-  process.env.GEMINI_MODEL || "gemini-2.5-flash";
+const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
 
-const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+function ensureEnvLoaded() {
+  dotenv.config({
+    path: path.join(__dirname, "..", ".env"),
+    override: true,
+    quiet: true,
+  });
+}
+
+function getGeminiConfig() {
+  ensureEnvLoaded();
+  const apiKey = String(process.env.GEMINI_API_KEY || "").trim();
+  const model = String(
+    process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL
+  ).trim();
+
+  return {
+    apiKey,
+    model: model || DEFAULT_GEMINI_MODEL,
+  };
+}
 
 function hasValidGeminiKey() {
-  if (!GEMINI_API_KEY) return false;
-  const trimmed = String(GEMINI_API_KEY).trim();
-  if (!trimmed || /^your_/i.test(trimmed) || trimmed.includes("placeholder")) {
+  const { apiKey } = getGeminiConfig();
+  if (
+    !apiKey ||
+    /^your_/i.test(apiKey) ||
+    apiKey.toLowerCase().includes("placeholder")
+  ) {
     return false;
   }
   return true;
+}
+
+/**
+ * Maps Gemini HTTP/API error responses to clear, safe messages
+ * without ever exposing the API key.
+ */
+function buildGeminiHttpError(status, data, model) {
+  const apiMessage = String(data?.error?.message || "");
+  const apiStatus = String(data?.error?.status || "");
+  const errorReason = String(
+    data?.error?.details?.find((d) => d?.reason)?.reason || ""
+  );
+
+  if (
+    errorReason === "API_KEY_INVALID" ||
+    /API key not valid|invalid.*api key|API_KEY_INVALID|permission denied/i.test(
+      apiMessage
+    ) ||
+    status === 401 ||
+    status === 403
+  ) {
+    return new Error(
+      "Invalid Gemini API key. Please check GEMINI_API_KEY in backend/.env."
+    );
+  }
+
+  if (
+    status === 429 ||
+    apiStatus === "RESOURCE_EXHAUSTED" ||
+    /quota|rate limit|RESOURCE_EXHAUSTED/i.test(apiMessage)
+  ) {
+    return new Error(
+      "Gemini API quota exceeded. Please check your Gemini API billing/quota limits or try again later."
+    );
+  }
+
+  if (
+    status === 404 ||
+    apiStatus === "NOT_FOUND" ||
+    /is not found for API version|not supported for generateContent|model.*not found/i.test(
+      apiMessage
+    )
+  ) {
+    return new Error(
+      `Unsupported or unavailable Gemini model "${model}". Set GEMINI_MODEL=gemini-2.5-flash in backend/.env.`
+    );
+  }
+
+  return new Error(apiMessage || `Gemini API request failed (HTTP ${status}).`);
 }
 
 /**
@@ -32,6 +103,11 @@ async function generateAIResponse(prompt) {
     );
   }
 
+  const { apiKey, model } = getGeminiConfig();
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent`;
+
   const controller = new AbortController();
 
   const timeout = setTimeout(() => {
@@ -39,11 +115,11 @@ async function generateAIResponse(prompt) {
   }, 60000);
 
   try {
-    const response = await fetch(GEMINI_URL, {
+    const response = await fetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "x-goog-api-key": GEMINI_API_KEY.trim(),
+        "x-goog-api-key": apiKey,
       },
       body: JSON.stringify({
         contents: [
@@ -63,11 +139,9 @@ async function generateAIResponse(prompt) {
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      console.error("Gemini API Error:", data.error?.message);
-
-      throw new Error(
-        data.error?.message || "Gemini API request failed."
-      );
+      const mappedError = buildGeminiHttpError(response.status, data, model);
+      console.error(`Gemini API Error (${response.status}):`, mappedError.message);
+      throw mappedError;
     }
 
     const text = data.candidates?.[0]?.content?.parts
@@ -91,6 +165,18 @@ async function generateAIResponse(prompt) {
       throw new Error("AI returned an invalid JSON response.", {
         cause: error,
       });
+    }
+
+    if (
+      error instanceof TypeError ||
+      /fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN/i.test(
+        error?.message || ""
+      )
+    ) {
+      throw new Error(
+        "Network error while contacting Gemini API. Check your internet connection and try again.",
+        { cause: error }
+      );
     }
 
     throw error;
@@ -276,4 +362,5 @@ module.exports = {
   generateInterviewFeedback,
   generateResumeQuestions,
   hasValidGeminiKey,
+  buildGeminiHttpError,
 };
