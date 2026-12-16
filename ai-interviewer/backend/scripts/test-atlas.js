@@ -8,7 +8,9 @@ const {
   listAtlasOrgs,
   listGroupClusters,
   listGroupAccessList,
+  syncCurrentIpToAtlasAccessList,
 } = require("../services/atlasService");
+const { connectDB, isDBConnected, closeDB } = require("../config/db");
 
 async function runAtlasAuthTest() {
   console.log("Testing MongoDB Atlas Administration API (HTTP Digest Auth)...");
@@ -92,8 +94,23 @@ async function runAtlasAuthTest() {
       console.log("4-5. Skipping project-scoped endpoints: no projects returned.");
     }
 
+    try {
+      const syncResult = await syncCurrentIpToAtlasAccessList({ force: true });
+      console.log("6. Atlas temporary IP sync:", syncResult);
+    } catch (err) {
+      console.warn(
+        `6. Atlas temporary IP sync failed [${err.code || "ERR"} | status ${
+          err.statusCode || "N/A"
+        }]: ${err.message}`
+      );
+    }
+
+    const dbOk = await connectDB();
+    console.log("7. MongoDB (MONGO_URI) connection:", dbOk && isDBConnected() ? "CONNECTED" : "FAILED");
+    await closeDB();
+
     console.log("Summary:", results);
-    process.exit(0);
+    process.exit(dbOk ? 0 : 1);
   } catch (err) {
     console.error(
       `MongoDB Atlas API authentication FAILED [${err.code || "ERR"} | status ${

@@ -10,6 +10,10 @@ const {
   getLastError,
   closeDB,
 } = require("./config/db");
+const {
+  hasAtlasCredentials,
+  syncCurrentIpToAtlasAccessList,
+} = require("./services/atlasService");
 const authRoutes = require("./routes/authRoutes");
 const interviewRoutes = require("./routes/interviewRoutes");
 const resumeRoutes = require("./routes/resumeRoutes");
@@ -41,8 +45,29 @@ app.use(
 
 app.use(express.json({ limit: "2mb" }));
 
+async function ensureAtlasAccessAndConnect() {
+  if (hasAtlasCredentials()) {
+    try {
+      const syncResult = await syncCurrentIpToAtlasAccessList();
+      if (syncResult?.updated) {
+        console.log(
+          `[Atlas API] Added temporary IP access entry (${syncResult.ipAddress}) until ${syncResult.deleteAfterDate}`
+        );
+      }
+    } catch (err) {
+      console.warn(
+        `[Atlas API] Access list sync skipped/failed [${err?.code || "ERR"} | status ${
+          err?.statusCode || "N/A"
+        }]: ${err?.message}`
+      );
+    }
+  }
+
+  return connectDB();
+}
+
 // Initiate MongoDB connection on startup
-connectDB();
+ensureAtlasAccessAndConnect();
 
 // Ensure MongoDB is connected before executing API routes (awaits in-flight or reconnects on demand)
 app.use("/api", async (req, res, next) => {
@@ -50,7 +75,7 @@ app.use("/api", async (req, res, next) => {
     return next();
   }
 
-  const connected = await connectDB();
+  const connected = await ensureAtlasAccessAndConnect();
   if (connected && isDBConnected()) {
     return next();
   }
