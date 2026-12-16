@@ -15,13 +15,14 @@ const interviewRoutes = require("./routes/interviewRoutes");
 const resumeRoutes = require("./routes/resumeRoutes");
 
 const app = express();
+app.set("trust proxy", 1);
 
 const allowedOrigins = (
   process.env.CLIENT_URL ||
   "http://localhost:5173,http://localhost:5174,http://localhost:5175"
 )
   .split(",")
-  .map((origin) => origin.trim())
+  .map((origin) => origin.trim().replace(/\/$/, ""))
   .filter(Boolean);
 
 app.use(
@@ -67,12 +68,32 @@ app.use("/api/auth", authRoutes);
 app.use("/api/interviews", interviewRoutes);
 app.use("/api/resume", resumeRoutes);
 
-// Health Check API
+// Health Check & Readiness APIs
 app.get("/", (req, res) => {
   res.json({
     message: "InterviewAI Backend is Running Successfully!",
     dbConnected: isDBConnected(),
     dbState: getDBStatus(),
+  });
+});
+
+app.get("/health", (req, res) => {
+  res.status(200).json({
+    status: "ok",
+    uptime: process.uptime(),
+    timestamp: new Date().toISOString(),
+    dbConnected: isDBConnected(),
+    dbState: getDBStatus(),
+  });
+});
+
+app.get("/ready", (req, res) => {
+  const connected = isDBConnected();
+  res.status(connected ? 200 : 503).json({
+    ready: connected,
+    dbConnected: connected,
+    dbState: getDBStatus(),
+    error: connected ? undefined : getLastError() || undefined,
   });
 });
 
@@ -90,10 +111,11 @@ app.use((err, req, res, next) => {
   });
 });
 
-const PORT = process.env.PORT || 5000;
+const PORT = Number(process.env.PORT) || 5000;
+const HOST = process.env.HOST || "0.0.0.0";
 
-const server = app.listen(PORT, () => {
-  console.log(`InterviewAI Server running on port ${PORT}`);
+const server = app.listen(PORT, HOST, () => {
+  console.log(`InterviewAI Server running on http://${HOST}:${PORT}`);
 });
 
 async function shutdown(signal) {
