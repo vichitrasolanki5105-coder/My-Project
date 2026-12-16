@@ -1,7 +1,7 @@
 const path = require("path");
 const dotenv = require("dotenv");
 
-const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+const DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite";
 
 function ensureEnvLoaded() {
   dotenv.config({
@@ -73,12 +73,18 @@ function buildGeminiHttpError(status, data, model) {
   if (
     status === 404 ||
     apiStatus === "NOT_FOUND" ||
-    /is not found for API version|not supported for generateContent|model.*not found/i.test(
+    /is not found for API version|not supported for generateContent|model.*not found|no longer available/i.test(
       apiMessage
     )
   ) {
     return new Error(
-      `Unsupported or unavailable Gemini model "${model}". Set GEMINI_MODEL=gemini-2.5-flash in backend/.env.`
+      `Unsupported or unavailable Gemini model "${model}". Set GEMINI_MODEL=gemini-3.1-flash-lite in backend/.env.`
+    );
+  }
+
+  if (status === 503 || apiStatus === "UNAVAILABLE") {
+    return new Error(
+      "Gemini AI service is temporarily overloaded or unavailable. Please try again in a moment."
     );
   }
 
@@ -108,80 +114,99 @@ async function generateAIResponse(prompt) {
     model
   )}:generateContent`;
 
-  const controller = new AbortController();
+  const maxAttempts = 3;
 
-  const timeout = setTimeout(() => {
-    controller.abort();
-  }, 60000);
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => {
+      controller.abort();
+    }, 60000);
 
-  try {
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [{ text: prompt }],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.3,
-          responseMimeType: "application/json",
-          maxOutputTokens: 4096,
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
         },
-      }),
-      signal: controller.signal,
-    });
-
-    const data = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      const mappedError = buildGeminiHttpError(response.status, data, model);
-      console.error(`Gemini API Error (${response.status}):`, mappedError.message);
-      throw mappedError;
-    }
-
-    const text = data.candidates?.[0]?.content?.parts
-      ?.map((part) => part.text || "")
-      .join("")
-      .trim();
-
-    if (!text) {
-      throw new Error("Gemini returned an empty response.");
-    }
-
-    return JSON.parse(text);
-  } catch (error) {
-    if (error.name === "AbortError") {
-      throw new Error("AI request timed out. Please try again.", {
-        cause: error,
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [{ text: prompt }],
+            },
+          ],
+          generationConfig: {
+            temperature: 0.3,
+            responseMimeType: "application/json",
+            maxOutputTokens: 8192,
+          },
+        }),
+        signal: controller.signal,
       });
-    }
 
-    if (error instanceof SyntaxError) {
-      throw new Error("AI returned an invalid JSON response.", {
-        cause: error,
-      });
-    }
+      const data = await response.json().catch(() => ({}));
 
-    if (
-      error instanceof TypeError ||
-      /fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN/i.test(
-        error?.message || ""
-      )
-    ) {
-      throw new Error(
-        "Network error while contacting Gemini API. Check your internet connection and try again.",
-        { cause: error }
-      );
-    }
+      if (!response.ok) {
+        if (response.status === 503 && attempt < maxAttempts) {
+          await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+          continue;
+        }
+        const mappedError = buildGeminiHttpError(response.status, data, model);
+        console.error(`Gemini API Error (${response.status}):`, mappedError.message);
+        throw mappedError;
+      }
 
-    throw error;
-  } finally {
-    clearTimeout(timeout);
+      const rawText = (data.candidates?.[0]?.content?.parts || [])
+        .filter((part) => !part?.thought && typeof part?.text === "string")
+        .map((part) => part.text)
+        .join("")
+        .trim();
+
+      if (!rawText) {
+        const blockReason =
+          data.promptFeedback?.blockReason ||
+          data.candidates?.[0]?.finishReason;
+        if (blockReason && blockReason !== "STOP") {
+          throw new Error(`Gemini response was blocked or incomplete (${blockReason}).`);
+        }
+        throw new Error("Gemini returned an empty response.");
+      }
+
+      const cleanedJson = rawText
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/\s*```$/i, "")
+        .trim();
+
+      return JSON.parse(cleanedJson);
+    } catch (error) {
+      if (error.name === "AbortError") {
+        throw new Error("AI request timed out. Please try again.", {
+          cause: error,
+        });
+      }
+
+      if (error instanceof SyntaxError) {
+        throw new Error("AI returned an invalid JSON response.", {
+          cause: error,
+        });
+      }
+
+      if (
+        error instanceof TypeError ||
+        /fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN/i.test(
+          error?.message || ""
+        )
+      ) {
+        throw new Error(
+          "Network error while contacting Gemini API. Check your internet connection and try again.",
+          { cause: error }
+        );
+      }
+
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 }
 

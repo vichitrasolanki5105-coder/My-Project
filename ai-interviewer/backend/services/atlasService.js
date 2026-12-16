@@ -385,6 +385,154 @@ async function listGroupAccessList(groupId, options) {
   });
 }
 
+async function addProjectAccessListEntry(
+  groupId,
+  { ipAddress, comment = "InterviewAI temporary backend IP", deleteAfterDate } = {},
+  options = {}
+) {
+  if (!groupId) {
+    throw new AtlasApiError("Atlas groupId (project ID) is required.", {
+      statusCode: 400,
+      code: "MISSING_GROUP_ID",
+    });
+  }
+
+  const normalizedIp = String(ipAddress || "").trim();
+  if (!normalizedIp || normalizedIp === "0.0.0.0" || normalizedIp === "0.0.0.0/0") {
+    throw new AtlasApiError(
+      "Refusing to add missing or open-to-all (0.0.0.0/0) Atlas access list entry.",
+      { statusCode: 400, code: "INVALID_ACCESS_LIST_IP" }
+    );
+  }
+
+  const entry = {
+    ipAddress: normalizedIp,
+    comment: String(comment).slice(0, 80),
+  };
+
+  if (deleteAfterDate) {
+    entry.deleteAfterDate = deleteAfterDate;
+  }
+
+  return atlasRequest(`/groups/${encodeURIComponent(groupId)}/accessList`, {
+    method: "POST",
+    body: [entry],
+    ...options,
+  });
+}
+
+async function getCurrentPublicIpv4({ timeoutMs = 8000 } = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetch("https://api.ipify.org?format=json", {
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new AtlasApiError(
+        `Failed to detect current public IPv4 (status ${res.status}).`,
+        { statusCode: 502, code: "PUBLIC_IP_LOOKUP_FAILED" }
+      );
+    }
+    const data = await res.json();
+    const ip = String(data?.ip || "").trim();
+    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
+      throw new AtlasApiError("Invalid public IPv4 address returned.", {
+        statusCode: 502,
+        code: "INVALID_PUBLIC_IP",
+      });
+    }
+    return ip;
+  } catch (err) {
+    if (err instanceof AtlasApiError) throw err;
+    throw new AtlasApiError(
+      `Could not detect public IPv4 address: ${err?.message || "Unknown error"}`,
+      { statusCode: 502, code: "PUBLIC_IP_LOOKUP_FAILED" }
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function resolveAtlasGroupId(options) {
+  const configuredGroupId = String(process.env.ATLAS_PROJECT_ID || "").trim();
+  if (configuredGroupId) {
+    return configuredGroupId;
+  }
+
+  const groupsData = await listAtlasGroups(options);
+  const groups = Array.isArray(groupsData?.results) ? groupsData.results : [];
+  if (groups.length === 0) {
+    throw new AtlasApiError(
+      "No MongoDB Atlas projects are accessible to this API key.",
+      { statusCode: 404, code: "NO_ATLAS_PROJECTS" }
+    );
+  }
+
+  return groups[0].id;
+}
+
+let lastSyncAttemptAt = 0;
+let lastSyncedIp = "";
+
+/**
+ * Ensures the backend's current public IPv4 is present in the Atlas Project IP Access List
+ * using a short-lived temporary entry (never 0.0.0.0/0).
+ */
+async function syncCurrentIpToAtlasAccessList({
+  ttlHours = 12,
+  force = false,
+  minIntervalMs = 60000,
+} = {}) {
+  if (!hasAtlasCredentials()) {
+    return { skipped: true, reason: "MISSING_ATLAS_CREDENTIALS" };
+  }
+
+  const now = Date.now();
+  if (!force && now - lastSyncAttemptAt < minIntervalMs) {
+    return { skipped: true, reason: "COOLDOWN", ipAddress: lastSyncedIp || undefined };
+  }
+  lastSyncAttemptAt = now;
+
+  const ipAddress = await getCurrentPublicIpv4();
+  const groupId = await resolveAtlasGroupId();
+  const accessListData = await listGroupAccessList(groupId);
+  const entries = Array.isArray(accessListData?.results)
+    ? accessListData.results
+    : [];
+
+  const alreadyPresent = entries.some(
+    (item) =>
+      item?.ipAddress === ipAddress || item?.cidrBlock === `${ipAddress}/32`
+  );
+
+  if (alreadyPresent) {
+    lastSyncedIp = ipAddress;
+    return { updated: false, alreadyPresent: true, ipAddress, groupId };
+  }
+
+  const safeTtlHours = Math.min(Math.max(Number(ttlHours) || 12, 1), 168);
+  const deleteAfterDate = new Date(
+    Date.now() + safeTtlHours * 60 * 60 * 1000
+  ).toISOString();
+
+  await addProjectAccessListEntry(groupId, {
+    ipAddress,
+    comment: "InterviewAI backend temporary IP",
+    deleteAfterDate,
+  });
+
+  lastSyncedIp = ipAddress;
+  return {
+    updated: true,
+    alreadyPresent: false,
+    ipAddress,
+    groupId,
+    deleteAfterDate,
+  };
+}
+
 module.exports = {
   AtlasApiError,
   hasAtlasCredentials,
@@ -395,6 +543,10 @@ module.exports = {
   getAtlasGroup,
   listGroupClusters,
   listGroupAccessList,
+  addProjectAccessListEntry,
+  getCurrentPublicIpv4,
+  resolveAtlasGroupId,
+  syncCurrentIpToAtlasAccessList,
   _internals: {
     parseDigestChallenge,
     buildDigestAuthHeader,
