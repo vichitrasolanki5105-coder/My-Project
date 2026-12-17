@@ -1,5 +1,14 @@
+const rawApiUrl = String(import.meta.env.VITE_API_URL || "").trim();
+const isLocalhostUrl = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(
+  rawApiUrl
+);
+
 const API_BASE_URL = (
-  import.meta?.env?.VITE_API_URL || "http://localhost:5000/api"
+  import.meta.env.PROD
+    ? !rawApiUrl || isLocalhostUrl
+      ? "/api"
+      : rawApiUrl
+    : rawApiUrl || "http://localhost:5000/api"
 ).replace(/\/$/, "");
 
 const TOKEN_KEY = "interviewAI_token";
@@ -85,7 +94,11 @@ async function apiRequest(endpoint, { method = "GET", body, auth = true } = {}) 
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    const err = new Error(data.message || `Request failed (${response.status})`);
+    const fallbackMessage =
+      response.status === 413
+        ? "Uploaded file is too large for the server limit (max ~4.5 MB on Vercel)."
+        : `Request failed (${response.status})`;
+    const err = new Error(data.message || fallbackMessage);
     err.status = response.status;
     throw err;
   }

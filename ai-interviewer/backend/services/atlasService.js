@@ -143,7 +143,7 @@ function buildDigestAuthHeader({
     .filter(Boolean);
 
   let qopValue = "";
-  let responseDigest = "";
+  let responseDigest;
 
   if (qopTokens.includes("auth")) {
     qopValue = "auth";

@@ -2,6 +2,12 @@ const express = require("express");
 const mongoose = require("mongoose");
 const multer = require("multer");
 const pdf = require("pdf-parse");
+try {
+  // Ensure serverless bundlers trace pdf-parse's dynamically loaded PDF.js worker module
+  require.resolve("pdf-parse/lib/pdf.js/v1.10.100/build/pdf.js");
+} catch {
+  // Non-fatal fallback
+}
 const { protect } = require("../middleware/authMiddleware");
 
 const {
