@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   Brain,
   Code2,
@@ -12,6 +12,7 @@ import {
   ArrowRight,
   Sparkles,
   Check,
+  CheckCircle2,
   Clock,
   ListChecks,
   Gauge,
@@ -20,11 +21,11 @@ import {
   FileText,
   Upload,
   Trash2,
+  X,
 } from "lucide-react";
 
 import {
   setupInterviewApi,
-  getResumeApi,
   uploadResumeApi,
   deleteResumeApi,
   generateResumeQuestionsApi,
@@ -64,6 +65,14 @@ const DIFFICULTY_OPTIONS = [
 const QUESTION_PRESETS = ["5", "10", "15", "20"];
 const MAX_PDF_BYTES = 5 * 1024 * 1024;
 
+function formatFileSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "";
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
   const [role, setRole] = useState("Frontend Developer");
   const [type, setType] = useState("Technical");
@@ -71,40 +80,37 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
   const [questions, setQuestions] = useState("10");
 
   const [questionSource, setQuestionSource] = useState("standard");
+  const [selectedFile, setSelectedFile] = useState(null);
   const [resume, setResume] = useState(null);
-  const [resumeLoading, setResumeLoading] = useState(true);
   const [resumeBusy, setResumeBusy] = useState(false);
   const [resumeError, setResumeError] = useState("");
+  const [resumeSuccess, setResumeSuccess] = useState("");
+  const resumeInputRef = useRef(null);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    let active = true;
-    getResumeApi()
-      .then((data) => {
-        if (!active) return;
-        setResume(data?.resume || null);
-      })
-      .catch((err) => {
-        if (!active) return;
-        if (err.status === 401 && onAuthExpired) {
-          onAuthExpired();
-          return;
-        }
-        // 404 simply means no resume uploaded yet
-        if (err.status !== 404) {
-          setResumeError(err.message || "Unable to load resume status.");
-        }
-      })
-      .finally(() => {
-        if (active) setResumeLoading(false);
-      });
+  const resetFileInput = () => {
+    if (resumeInputRef.current) {
+      resumeInputRef.current.value = "";
+    }
+  };
 
-    return () => {
-      active = false;
-    };
-  }, [onAuthExpired]);
+  // Always start with a fresh file input and never auto-reuse a previous MongoDB resume
+  useEffect(() => {
+    resetFileInput();
+  }, []);
+
+  const handleQuestionSourceChange = (source) => {
+    setQuestionSource(source);
+    setError("");
+    if (source === "resume") {
+      setSelectedFile(null);
+      setResumeError("");
+      setResumeSuccess("");
+      resetFileInput();
+    }
+  };
 
   const numericQuestions = Math.min(Math.max(Number(questions) || 10, 1), 20);
   const estMinutes = Math.max(2, Math.round(numericQuestions * 1.5));
@@ -116,30 +122,60 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
     setQuestions(String(clamped));
   };
 
-  const handleResumeUpload = async (e) => {
+  const handleResumeSelect = (e) => {
     const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-
     setResumeError("");
+    setResumeSuccess("");
+    if (!file) {
+      setSelectedFile(null);
+      return;
+    }
+
     if (
       file.type !== "application/pdf" &&
       !file.name.toLowerCase().endsWith(".pdf")
     ) {
+      resetFileInput();
+      setSelectedFile(null);
       setResumeError("Only PDF files are allowed.");
       return;
     }
 
     if (file.size > MAX_PDF_BYTES) {
+      resetFileInput();
+      setSelectedFile(null);
       setResumeError("Resume file size must not exceed 5 MB.");
       return;
     }
 
+    setSelectedFile(file);
+  };
+
+  const handleClearSelectedFile = () => {
+    setSelectedFile(null);
+    setResumeError("");
+    resetFileInput();
+  };
+
+  const handleResumeUpload = async () => {
+    if (!selectedFile) {
+      setResumeError("Please select a PDF resume file first.");
+      return;
+    }
+
+    setResumeError("");
+    setResumeSuccess("");
     setResumeBusy(true);
     try {
-      const data = await uploadResumeApi(file);
-      setResume(data.resume || null);
+      const data = await uploadResumeApi(selectedFile);
+      const uploaded = data.resume || null;
+      setResume(uploaded);
+      setSelectedFile(null);
+      resetFileInput();
       setQuestionSource("resume");
+      setResumeSuccess(
+        `Resume "${uploaded?.fileName || selectedFile.name}" uploaded successfully! Your personalized questions will use this PDF.`
+      );
     } catch (err) {
       if (err.status === 401 && onAuthExpired) {
         onAuthExpired();
@@ -154,9 +190,12 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
   const handleResumeDelete = async () => {
     setResumeBusy(true);
     setResumeError("");
+    setResumeSuccess("");
     try {
       await deleteResumeApi();
       setResume(null);
+      setSelectedFile(null);
+      resetFileInput();
       setQuestionSource("standard");
     } catch (err) {
       if (err.status === 401 && onAuthExpired) {
@@ -175,7 +214,9 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
     try {
       if (questionSource === "resume") {
         if (!resume) {
-          setError("Please upload your PDF resume first or switch to Role Questions.");
+          setError(
+            "Please select and upload a new PDF resume for this interview, or switch to Role Question Bank."
+          );
           setLoading(false);
           return;
         }
@@ -185,6 +226,8 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
           type,
           difficulty,
           totalQuestions: numericQuestions,
+          resumeId: resume.id,
+          uploadId: resume.uploadId,
         });
 
         onStart({
@@ -461,7 +504,7 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
                   className={`type-card ${
                     questionSource === "standard" ? "selected" : ""
                   }`}
-                  onClick={() => setQuestionSource("standard")}
+                  onClick={() => handleQuestionSourceChange("standard")}
                 >
                   <div className="type-card-top">
                     <div className="type-card-icon">
@@ -483,7 +526,7 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
                   className={`type-card ${
                     questionSource === "resume" ? "selected" : ""
                   }`}
-                  onClick={() => setQuestionSource("resume")}
+                  onClick={() => handleQuestionSourceChange("resume")}
                 >
                   <div className="type-card-top">
                     <div className="type-card-icon">
@@ -497,20 +540,86 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
                   </div>
                   <strong>Resume Personalized AI</strong>
                   <span>
-                    Tailored from your uploaded resume skills &amp; projects
+                    Upload a fresh PDF resume to tailor questions for this interview
                   </span>
                 </button>
               </div>
 
               <div className="setup-resume-box">
-                {resumeLoading ? (
-                  <p className="setup-resume-hint">Checking saved resume...</p>
-                ) : resume ? (
+                <div className="setup-resume-empty">
+                  <div>
+                    <strong>Upload New PDF Resume (Max 5 MB)</strong>
+                    <span>
+                      Select a fresh PDF for this session to extract skills,
+                      education, projects &amp; experience.
+                    </span>
+                  </div>
+
+                  <label className="setup-upload-btn">
+                    <Upload size={14} />
+                    <span>{selectedFile ? "Change PDF" : "Select PDF"}</span>
+                    <input
+                      ref={resumeInputRef}
+                      type="file"
+                      accept=".pdf,application/pdf"
+                      disabled={resumeBusy || loading}
+                      onChange={handleResumeSelect}
+                      hidden
+                    />
+                  </label>
+                </div>
+
+                {selectedFile && (
+                  <div className="setup-selected-file">
+                    <div className="setup-resume-meta">
+                      <FileText size={18} />
+                      <div>
+                        <strong>{selectedFile.name}</strong>
+                        <span>
+                          Selected PDF ({formatFileSize(selectedFile.size)}) •
+                          Ready to upload
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="setup-resume-actions">
+                      <button
+                        type="button"
+                        className="setup-upload-confirm-btn"
+                        disabled={resumeBusy || loading}
+                        onClick={handleResumeUpload}
+                      >
+                        <Upload size={14} />
+                        <span>{resumeBusy ? "Uploading..." : "Upload PDF"}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="setup-delete-resume-btn"
+                        disabled={resumeBusy || loading}
+                        onClick={handleClearSelectedFile}
+                        aria-label="Clear selected PDF"
+                      >
+                        <X size={14} />
+                        <span>Clear</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {resumeSuccess && (
+                  <div className="setup-success-banner" role="status">
+                    <CheckCircle2 size={15} />
+                    <span>{resumeSuccess}</span>
+                  </div>
+                )}
+
+                {resume && (
                   <div className="setup-resume-info">
                     <div className="setup-resume-meta">
                       <FileText size={18} />
                       <div>
-                        <strong>{resume.fileName}</strong>
+                        <strong>Active for this interview: {resume.fileName}</strong>
                         <span>
                           {resume.skills?.length || 0} skills •{" "}
                           {resume.projects?.length || 0} projects •{" "}
@@ -520,18 +629,6 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
                     </div>
 
                     <div className="setup-resume-actions">
-                      <label className="setup-upload-btn">
-                        <Upload size={14} />
-                        <span>{resumeBusy ? "Uploading..." : "Replace PDF"}</span>
-                        <input
-                          type="file"
-                          accept=".pdf,application/pdf"
-                          disabled={resumeBusy || loading}
-                          onChange={handleResumeUpload}
-                          hidden
-                        />
-                      </label>
-
                       <button
                         type="button"
                         className="setup-delete-resume-btn"
@@ -539,31 +636,9 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
                         onClick={handleResumeDelete}
                       >
                         <Trash2 size={14} />
-                        <span>Delete</span>
+                        <span>Remove</span>
                       </button>
                     </div>
-                  </div>
-                ) : (
-                  <div className="setup-resume-empty">
-                    <div>
-                      <strong>Upload PDF Resume (Max 5 MB)</strong>
-                      <span>
-                        Extract skills, education, projects &amp; experience for
-                        personalized AI questions.
-                      </span>
-                    </div>
-
-                    <label className="setup-upload-btn">
-                      <Upload size={14} />
-                      <span>{resumeBusy ? "Uploading..." : "Upload PDF"}</span>
-                      <input
-                        type="file"
-                        accept=".pdf,application/pdf"
-                        disabled={resumeBusy || loading}
-                        onChange={handleResumeUpload}
-                        hidden
-                      />
-                    </label>
                   </div>
                 )}
 

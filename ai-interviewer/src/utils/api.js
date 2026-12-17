@@ -181,10 +181,12 @@ export function generateResumeQuestionsApi({
   type,
   difficulty,
   totalQuestions,
+  resumeId,
+  uploadId,
 }) {
   return apiRequest("/resume/questions", {
     method: "POST",
-    body: { role, type, difficulty, totalQuestions },
+    body: { role, type, difficulty, totalQuestions, resumeId, uploadId },
     auth: true,
   });
 }

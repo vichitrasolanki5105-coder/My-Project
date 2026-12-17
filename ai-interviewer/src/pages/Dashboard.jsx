@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   Bot,
   BriefcaseBusiness,
@@ -26,7 +26,6 @@ import {
   deleteInterviewHistory,
 } from "../utils/interviewHistory";
 import {
-  getResumeApi,
   uploadResumeApi,
   deleteResumeApi,
 } from "../utils/api";
@@ -101,9 +100,11 @@ export default function Dashboard({
   const [selectedInterview, setSelectedInterview] = useState(null);
 
   const [resume, setResume] = useState(null);
-  const [resumeLoading, setResumeLoading] = useState(true);
+  const [selectedResumeFile, setSelectedResumeFile] = useState(null);
   const [resumeBusy, setResumeBusy] = useState(false);
   const [resumeError, setResumeError] = useState("");
+  const [resumeSuccess, setResumeSuccess] = useState("");
+  const resumeInputRef = useRef(null);
 
   const [showAllHistory, setShowAllHistory] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -152,20 +153,10 @@ export default function Dashboard({
         if (active) setLoading(false);
       });
 
-    getResumeApi()
-      .then((data) => {
-        if (!active) return;
-        setResume(data?.resume || null);
-      })
-      .catch((err) => {
-        if (!active) return;
-        if (err.status !== 404 && err.status !== 401) {
-          setResumeError(err.message || "Failed to load resume.");
-        }
-      })
-      .finally(() => {
-        if (active) setResumeLoading(false);
-      });
+    // Reset file input whenever Dashboard opens; never auto-load/reuse prior MongoDB PDF
+    if (resumeInputRef.current) {
+      resumeInputRef.current.value = "";
+    }
 
     return () => {
       active = false;
@@ -186,29 +177,65 @@ export default function Dashboard({
     }
   };
 
-  const handleResumeUpload = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
+  const resetResumeInput = () => {
+    if (resumeInputRef.current) {
+      resumeInputRef.current.value = "";
+    }
+  };
 
+  const handleResumeSelect = (e) => {
+    const file = e.target.files?.[0];
     setResumeError("");
+    setResumeSuccess("");
+    if (!file) {
+      setSelectedResumeFile(null);
+      return;
+    }
+
     if (
       file.type !== "application/pdf" &&
       !file.name.toLowerCase().endsWith(".pdf")
     ) {
+      resetResumeInput();
+      setSelectedResumeFile(null);
       setResumeError("Only PDF files are allowed.");
       return;
     }
 
     if (file.size > MAX_PDF_BYTES) {
+      resetResumeInput();
+      setSelectedResumeFile(null);
       setResumeError("Resume file size must not exceed 5 MB.");
       return;
     }
 
+    setSelectedResumeFile(file);
+  };
+
+  const handleClearSelectedResume = () => {
+    setSelectedResumeFile(null);
+    setResumeError("");
+    resetResumeInput();
+  };
+
+  const handleResumeUpload = async () => {
+    if (!selectedResumeFile) {
+      setResumeError("Please select a PDF resume file first.");
+      return;
+    }
+
+    setResumeError("");
+    setResumeSuccess("");
     setResumeBusy(true);
     try {
-      const data = await uploadResumeApi(file);
-      setResume(data.resume || null);
+      const data = await uploadResumeApi(selectedResumeFile);
+      const uploaded = data.resume || null;
+      setResume(uploaded);
+      setSelectedResumeFile(null);
+      resetResumeInput();
+      setResumeSuccess(
+        `Resume "${uploaded?.fileName || selectedResumeFile.name}" uploaded successfully!`
+      );
     } catch (err) {
       if (err.status === 401 && onLogout) {
         onLogout();
@@ -223,9 +250,12 @@ export default function Dashboard({
   const handleResumeDelete = async () => {
     setResumeBusy(true);
     setResumeError("");
+    setResumeSuccess("");
     try {
       await deleteResumeApi();
       setResume(null);
+      setSelectedResumeFile(null);
+      resetResumeInput();
     } catch (err) {
       setResumeError(err.message || "Failed to delete resume.");
     } finally {
@@ -738,18 +768,13 @@ export default function Dashboard({
             <div className="dash-resume-actions">
               <label className="dash-upload-btn">
                 <Upload size={14} />
-                <span>
-                  {resumeBusy
-                    ? "Uploading..."
-                    : resume
-                    ? "Replace PDF"
-                    : "Upload PDF"}
-                </span>
+                <span>{selectedResumeFile ? "Change PDF" : "Select PDF"}</span>
                 <input
+                  ref={resumeInputRef}
                   type="file"
                   accept=".pdf,application/pdf"
                   disabled={resumeBusy}
-                  onChange={handleResumeUpload}
+                  onChange={handleResumeSelect}
                   hidden
                 />
               </label>
@@ -768,6 +793,48 @@ export default function Dashboard({
             </div>
           </div>
 
+          {selectedResumeFile && (
+            <div className="dash-selected-file">
+              <div className="dash-resume-file">
+                <FileText size={18} />
+                <strong>{selectedResumeFile.name}</strong>
+                <span>
+                  {Math.max(1, Math.round(selectedResumeFile.size / 1024))} KB •
+                  Ready to upload
+                </span>
+              </div>
+
+              <div className="dash-resume-actions">
+                <button
+                  type="button"
+                  className="dash-upload-confirm-btn"
+                  disabled={resumeBusy}
+                  onClick={handleResumeUpload}
+                >
+                  <Upload size={14} />
+                  <span>{resumeBusy ? "Uploading..." : "Upload PDF"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="recent-delete-btn"
+                  aria-label="Clear selected PDF"
+                  disabled={resumeBusy}
+                  onClick={handleClearSelectedResume}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {resumeSuccess && (
+            <div className="dash-success-banner" role="status">
+              <CheckCircle size={16} />
+              <span>{resumeSuccess}</span>
+            </div>
+          )}
+
           {resumeError && (
             <div className="dashboard-error-banner" role="alert">
               <AlertCircle size={16} />
@@ -775,9 +842,7 @@ export default function Dashboard({
             </div>
           )}
 
-          {resumeLoading ? (
-            <div className="dash-resume-empty">Checking uploaded resume...</div>
-          ) : resume ? (
+          {resume ? (
             <div className="dash-resume-summary">
               <div className="dash-resume-file">
                 <FileText size={18} />
@@ -801,9 +866,12 @@ export default function Dashboard({
               )}
             </div>
           ) : (
-            <div className="dash-resume-empty">
-              No resume uploaded yet. Upload your PDF here or during Interview Setup.
-            </div>
+            !selectedResumeFile && (
+              <div className="dash-resume-empty">
+                Select a fresh PDF resume above to analyze skills, education, and
+                projects.
+              </div>
+            )
           )}
         </section>
 

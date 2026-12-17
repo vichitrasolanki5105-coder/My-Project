@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const express = require("express");
 const mongoose = require("mongoose");
 const multer = require("multer");
@@ -24,6 +25,9 @@ const resumeSchema = new mongoose.Schema(
       ref: "User",
       required: true,
       unique: true,
+    },
+    uploadId: {
+      type: String,
     },
     fileName: {
       type: String,
@@ -212,11 +216,13 @@ router.post("/upload", protect, upload.single("resume"), async (req, res) => {
     }
 
     const analysis = analyzeResume(extractedText);
+    const uploadId = crypto.randomUUID();
 
     const resume = await Resume.findOneAndUpdate(
       { user: req.user._id },
       {
         user: req.user._id,
+        uploadId,
         fileName: req.file.originalname,
         extractedText,
         ...analysis,
@@ -233,12 +239,13 @@ router.post("/upload", protect, upload.single("resume"), async (req, res) => {
       message: "Resume uploaded and analyzed successfully.",
       resume: {
         id: resume._id,
+        uploadId: resume.uploadId,
         fileName: resume.fileName,
         skills: resume.skills,
         education: resume.education,
         projects: resume.projects,
         experience: resume.experience,
-        uploadedAt: resume.createdAt,
+        uploadedAt: resume.updatedAt || resume.createdAt,
       },
     });
   } catch (error) {
@@ -259,6 +266,8 @@ router.post("/questions", protect, async (req, res) => {
       type,
       difficulty,
       totalQuestions,
+      resumeId,
+      uploadId,
     } = req.body || {};
 
     if (!role || !type || !difficulty) {
@@ -275,6 +284,16 @@ router.post("/questions", protect, async (req, res) => {
     if (!resume) {
       return res.status(404).json({
         message: "Please upload your resume before generating questions.",
+      });
+    }
+
+    if (
+      (resumeId && String(resume._id) !== String(resumeId)) ||
+      (uploadId && String(resume.uploadId || "") !== String(uploadId))
+    ) {
+      return res.status(409).json({
+        message:
+          "Please upload a new PDF resume for this interview before generating questions.",
       });
     }
 
