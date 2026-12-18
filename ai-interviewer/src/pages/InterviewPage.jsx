@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -13,9 +13,24 @@ import {
   TrendingUp,
   AlertCircle,
   Lightbulb,
+  Mic,
+  MicOff,
+  Volume2,
+  VolumeX,
+  Keyboard,
+  Trash2,
 } from "lucide-react";
 
 import { saveInterviewHistory } from "../utils/interviewHistory";
+import {
+  isSpeechSynthesisSupported,
+  isSpeechRecognitionSupported,
+  getSpeechRecognitionConstructor,
+  ensureMicrophonePermission,
+  mapMicrophoneError,
+  speakText,
+  stopSpeaking,
+} from "../utils/speech";
 import "./InterviewPage.css";
 
 const fallbackTechnicalQuestions = [
@@ -160,11 +175,274 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
 
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [answers, setAnswers] = useState(Array(totalQuestions).fill(""));
+  const [interviewMode, setInterviewMode] = useState(
+    details?.interviewMode === "voice" ? "voice" : "text"
+  );
+  const [autoSpeak, setAutoSpeak] = useState(
+    details?.interviewMode === "voice"
+  );
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const [interimTranscript, setInterimTranscript] = useState("");
+  const [voiceLang, setVoiceLang] = useState("en-US");
+  const [voiceError, setVoiceError] = useState("");
+  const [micPermissionState, setMicPermissionState] = useState("prompt");
+
   const [finished, setFinished] = useState(false);
   const [savedInterview, setSavedInterview] = useState(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [validationError, setValidationError] = useState("");
+
+  const recognitionRef = useRef(null);
+  const activeQuestionRef = useRef(0);
+  const interimRef = useRef("");
+
+  useEffect(() => {
+    activeQuestionRef.current = currentQuestion;
+  }, [currentQuestion]);
+
+  useEffect(() => {
+    interimRef.current = interimTranscript;
+  }, [interimTranscript]);
+
+  const ttsSupported = isSpeechSynthesisSupported();
+  const sttSupported = isSpeechRecognitionSupported();
+
+  const stopListening = useCallback(({ commitInterim = true } = {}) => {
+    if (recognitionRef.current) {
+      const rec = recognitionRef.current;
+      recognitionRef.current = null;
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      try {
+        rec.stop();
+      } catch {
+        // Ignore stop errors if already stopped
+      }
+    }
+
+    const pending = interimRef.current.trim();
+    if (commitInterim && pending) {
+      const targetIndex = activeQuestionRef.current;
+      setAnswers((prev) => {
+        const next = [...prev];
+        const existing = String(next[targetIndex] || "").trim();
+        next[targetIndex] = existing ? `${existing} ${pending}` : pending;
+        return next;
+      });
+    }
+
+    interimRef.current = "";
+    setInterimTranscript("");
+    setIsListening(false);
+  }, []);
+
+  const handleStopSpeaking = useCallback(() => {
+    stopSpeaking();
+    setIsSpeaking(false);
+  }, []);
+
+  const handleSpeakQuestion = useCallback(
+    (textToRead) => {
+      const questionText = String(
+        textToRead ?? getQuestionText(questions[activeQuestionRef.current])
+      ).trim();
+      if (!questionText) return;
+
+      if (!ttsSupported) {
+        setVoiceError(
+          "Text-to-Speech is not supported in this browser. Read the question on screen."
+        );
+        return;
+      }
+
+      setVoiceError("");
+      speakText(questionText, {
+        lang: voiceLang,
+        onStart: () => setIsSpeaking(true),
+        onEnd: () => setIsSpeaking(false),
+        onError: (msg) => {
+          setIsSpeaking(false);
+          setVoiceError(msg);
+        },
+      });
+    },
+    [questions, ttsSupported, voiceLang]
+  );
+
+  useEffect(() => {
+    return () => {
+      stopListening({ commitInterim: false });
+      stopSpeaking();
+    };
+  }, [stopListening]);
+
+  // Speak each new question aloud automatically when in Voice Mode + Auto-Read
+  const activeQuestionPrompt = getQuestionText(questions[currentQuestion]);
+  useEffect(() => {
+    if (finished || interviewMode !== "voice" || !autoSpeak || !ttsSupported) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      handleSpeakQuestion(activeQuestionPrompt);
+    }, 150);
+
+    return () => {
+      clearTimeout(timer);
+      stopSpeaking();
+      setIsSpeaking(false);
+    };
+  }, [
+    activeQuestionPrompt,
+    autoSpeak,
+    currentQuestion,
+    finished,
+    handleSpeakQuestion,
+    interviewMode,
+    ttsSupported,
+  ]);
+
+  const handleStartListening = async () => {
+    if (saving || isListening) return;
+    setVoiceError("");
+    setValidationError("");
+
+    if (!sttSupported) {
+      setVoiceError(
+        "Speech-to-Text is not supported in this browser. Please use Chrome or Edge for live voice recording, or type your answer below."
+      );
+      return;
+    }
+
+    // Stop AI speech before turning on microphone to avoid echo
+    handleStopSpeaking();
+
+    const permission = await ensureMicrophonePermission();
+    if (!permission.granted) {
+      setMicPermissionState("denied");
+      setVoiceError(permission.error);
+      return;
+    }
+    setMicPermissionState("granted");
+
+    const SpeechRecognitionCtor = getSpeechRecognitionConstructor();
+    if (!SpeechRecognitionCtor) {
+      setVoiceError(
+        "Speech-to-Text API is unavailable in this browser. You can type your answer below."
+      );
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognitionCtor();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = voiceLang;
+
+      recognition.onstart = () => {
+        setIsListening(true);
+      };
+
+      recognition.onresult = (event) => {
+        let finalizedSegment = "";
+        let liveInterim = "";
+
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          const transcriptChunk = String(
+            event.results[i]?.[0]?.transcript || ""
+          );
+          if (event.results[i].isFinal) {
+            finalizedSegment += `${transcriptChunk} `;
+          } else {
+            liveInterim += transcriptChunk;
+          }
+        }
+
+        const cleanFinal = finalizedSegment.trim();
+        if (cleanFinal) {
+          const targetIdx = activeQuestionRef.current;
+          setAnswers((prev) => {
+            const next = [...prev];
+            const existing = String(next[targetIdx] || "").trim();
+            next[targetIdx] = existing ? `${existing} ${cleanFinal}` : cleanFinal;
+            return next;
+          });
+        }
+
+        const cleanInterim = liveInterim.trim();
+        interimRef.current = cleanInterim;
+        setInterimTranscript(cleanInterim);
+      };
+
+      recognition.onerror = (event) => {
+        if (event?.error === "aborted") {
+          return;
+        }
+        if (
+          event?.error === "not-allowed" ||
+          event?.error === "service-not-allowed"
+        ) {
+          setMicPermissionState("denied");
+        }
+        setVoiceError(mapMicrophoneError(event));
+        recognitionRef.current = null;
+        setIsListening(false);
+        interimRef.current = "";
+        setInterimTranscript("");
+      };
+
+      recognition.onend = () => {
+        const pending = interimRef.current.trim();
+        if (pending) {
+          const targetIdx = activeQuestionRef.current;
+          setAnswers((prev) => {
+            const next = [...prev];
+            const existing = String(next[targetIdx] || "").trim();
+            next[targetIdx] = existing ? `${existing} ${pending}` : pending;
+            return next;
+          });
+        }
+        interimRef.current = "";
+        setInterimTranscript("");
+        recognitionRef.current = null;
+        setIsListening(false);
+      };
+
+      recognitionRef.current = recognition;
+      recognition.start();
+    } catch (err) {
+      recognitionRef.current = null;
+      setIsListening(false);
+      setVoiceError(mapMicrophoneError(err));
+    }
+  };
+
+  const handleModeSwitch = (nextMode) => {
+    if (saving || nextMode === interviewMode) return;
+    setVoiceError("");
+    if (nextMode === "text") {
+      stopListening({ commitInterim: true });
+      handleStopSpeaking();
+    }
+    setInterviewMode(nextMode);
+    if (nextMode === "voice") {
+      setAutoSpeak(true);
+    }
+  };
+
+  const handleClearCurrentAnswer = () => {
+    if (saving) return;
+    stopListening({ commitInterim: false });
+    setValidationError("");
+    setAnswers((prev) => {
+      const next = [...prev];
+      next[currentQuestion] = "";
+      return next;
+    });
+  };
 
   const currentAnswer = answers[currentQuestion] || "";
 
@@ -205,8 +483,25 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   };
 
   const handleNext = async () => {
-    if (!currentAnswer.trim()) {
-      setValidationError("Please write your answer before continuing.");
+    const pendingVoice = interimRef.current.trim();
+    if (isListening || pendingVoice) {
+      stopListening({ commitInterim: true });
+    }
+    handleStopSpeaking();
+
+    const effectiveAnswers = answers.map((ans, idx) => {
+      if (idx !== currentQuestion || !pendingVoice) return ans;
+      const existing = String(ans || "").trim();
+      return existing ? `${existing} ${pendingVoice}` : pendingVoice;
+    });
+    const effectiveCurrentAnswer = effectiveAnswers[currentQuestion] || "";
+
+    if (!effectiveCurrentAnswer.trim()) {
+      setValidationError(
+        interviewMode === "voice"
+          ? "Please speak or type your answer before continuing."
+          : "Please write your answer before continuing."
+      );
       return;
     }
 
@@ -217,6 +512,17 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
       return;
     }
 
+    const finalLocalResults = effectiveAnswers.map((answer, index) => ({
+      question: getQuestionText(questions[index]),
+      answer,
+      ...evaluateAnswer(answer),
+    }));
+    const finalLocalTotal = finalLocalResults.reduce(
+      (sum, result) => sum + result.score,
+      0
+    );
+    const finalLocalAvg = Math.round(finalLocalTotal / totalQuestions);
+
     setSaving(true);
     setSaveError("");
     try {
@@ -224,10 +530,11 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
         role,
         type,
         difficulty,
+        interviewMode,
         totalQuestions,
-        score: localAverageScore,
-        performance: getPerformanceLabel(localAverageScore),
-        responses: localResults,
+        score: finalLocalAvg,
+        performance: getPerformanceLabel(finalLocalAvg),
+        responses: finalLocalResults,
       });
       setSavedInterview(saved);
       setFinished(true);
@@ -245,6 +552,8 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   };
 
   const handlePrevious = () => {
+    stopListening({ commitInterim: true });
+    handleStopSpeaking();
     setValidationError("");
     if (currentQuestion > 0) {
       setCurrentQuestion((prev) => prev - 1);
@@ -252,10 +561,13 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   };
 
   const handleRestart = () => {
+    stopListening({ commitInterim: false });
+    handleStopSpeaking();
     setAnswers(Array(totalQuestions).fill(""));
     setCurrentQuestion(0);
     setSaveError("");
     setValidationError("");
+    setVoiceError("");
     setSavedInterview(null);
     setFinished(false);
   };
@@ -527,7 +839,8 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
           </div>
 
           <div className="interview-tag">
-            {details?.source === "resume" ? "Resume AI Mode" : "Practice Mode"}
+            {interviewMode === "voice" ? "Voice Mode" : "Text Mode"} •{" "}
+            {details?.source === "resume" ? "Resume AI" : "Practice"}
           </div>
         </div>
 
@@ -543,8 +856,62 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
           </div>
 
           <div>
-            <span>Difficulty</span>
-            <h3>{difficulty}</h3>
+            <span>Difficulty &amp; Mode</span>
+            <h3>
+              {difficulty} • {interviewMode === "voice" ? "Voice" : "Text"}
+            </h3>
+          </div>
+        </div>
+
+        <div className="interview-mode-bar" role="group" aria-label="Answer mode">
+          <div className="mode-switch-pills">
+            <button
+              type="button"
+              className={`mode-pill-btn ${interviewMode === "text" ? "active" : ""}`}
+              disabled={saving}
+              onClick={() => handleModeSwitch("text")}
+            >
+              <Keyboard size={15} />
+              <span>Text Mode</span>
+            </button>
+
+            <button
+              type="button"
+              className={`mode-pill-btn ${interviewMode === "voice" ? "active" : ""}`}
+              disabled={saving}
+              onClick={() => handleModeSwitch("voice")}
+            >
+              <Mic size={15} />
+              <span>Voice Mode</span>
+            </button>
+          </div>
+
+          <div className="voice-tts-controls">
+            <button
+              type="button"
+              className={`voice-speak-btn ${isSpeaking ? "speaking" : ""}`}
+              disabled={!ttsSupported || saving}
+              onClick={() =>
+                isSpeaking ? handleStopSpeaking() : handleSpeakQuestion()
+              }
+            >
+              {isSpeaking ? <VolumeX size={15} /> : <Volume2 size={15} />}
+              <span>
+                {isSpeaking ? "Stop Voice" : "Read Question Aloud"}
+              </span>
+            </button>
+
+            {interviewMode === "voice" && ttsSupported && (
+              <button
+                type="button"
+                className={`voice-autospeak-btn ${autoSpeak ? "on" : ""}`}
+                disabled={saving}
+                onClick={() => setAutoSpeak((prev) => !prev)}
+                aria-pressed={autoSpeak}
+              >
+                <span>Auto-Read: {autoSpeak ? "On" : "Off"}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -574,23 +941,142 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
             {currentTopic && (
               <span className="question-topic-pill">{currentTopic}</span>
             )}
+            {isSpeaking && (
+              <span className="ai-speaking-pill">
+                <Volume2 size={13} />
+                AI Interviewer Speaking...
+              </span>
+            )}
           </div>
 
           <h1>{getQuestionText(questions[currentQuestion])}</h1>
 
           <p className="question-description">
-            Take your time and explain your answer clearly. Try to include
-            examples where possible.
+            {interviewMode === "voice"
+              ? "Listen to the question, record your spoken answer with the microphone, then review or edit your transcript before continuing."
+              : "Take your time and explain your answer clearly. Try to include examples where possible."}
           </p>
 
+          {interviewMode === "voice" && (
+            <div className="voice-recorder-panel">
+              <div className="voice-recorder-header">
+                <div className="voice-status-row">
+                  <span
+                    className={`voice-status-dot ${
+                      isListening ? "listening" : isSpeaking ? "speaking" : ""
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <div>
+                    <strong>
+                      {isListening
+                        ? "Listening to your answer..."
+                        : isSpeaking
+                        ? "AI Interviewer is reading the question..."
+                        : "Microphone Ready"}
+                    </strong>
+                    <span>
+                      {micPermissionState === "denied"
+                        ? "Microphone blocked in browser settings"
+                        : sttSupported
+                        ? "Click Start Microphone and speak clearly"
+                        : "Live Speech-to-Text unsupported in this browser — type below"}
+                    </span>
+                  </div>
+                </div>
+
+                <label className="voice-lang-select-wrap">
+                  <span>Accent</span>
+                  <select
+                    value={voiceLang}
+                    disabled={isListening || saving}
+                    onChange={(e) => setVoiceLang(e.target.value)}
+                    aria-label="Speech recognition language"
+                  >
+                    <option value="en-US">English (US)</option>
+                    <option value="en-IN">English (India)</option>
+                    <option value="en-GB">English (UK)</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="voice-recorder-actions">
+                {!isListening ? (
+                  <button
+                    type="button"
+                    className="voice-mic-btn start"
+                    disabled={saving || !sttSupported}
+                    onClick={handleStartListening}
+                  >
+                    <Mic size={17} />
+                    <span>
+                      {currentAnswer.trim()
+                        ? "Continue Recording"
+                        : "Start Microphone"}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="voice-mic-btn stop"
+                    disabled={saving}
+                    onClick={() => stopListening({ commitInterim: true })}
+                  >
+                    <MicOff size={17} />
+                    <span>Stop Recording</span>
+                  </button>
+                )}
+
+                {currentAnswer.trim() && (
+                  <button
+                    type="button"
+                    className="voice-clear-btn"
+                    disabled={saving}
+                    onClick={handleClearCurrentAnswer}
+                  >
+                    <Trash2 size={15} />
+                    <span>Clear Answer</span>
+                  </button>
+                )}
+              </div>
+
+              {(isListening || interimTranscript) && (
+                <div className="live-transcript-box" aria-live="polite">
+                  <span className="live-transcript-label">
+                    Live Transcription
+                  </span>
+                  <p>
+                    {interimTranscript ||
+                      "Listening... start speaking and your words will appear here."}
+                  </p>
+                </div>
+              )}
+
+              {voiceError && (
+                <div className="interview-error-banner" role="alert">
+                  <AlertCircle size={16} />
+                  <span>{voiceError}</span>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="answer-input-area">
-            <label htmlFor="answer">Your Answer</label>
+            <label htmlFor="answer">
+              {interviewMode === "voice"
+                ? "Your Transcribed Answer (Review & Edit Before Submitting)"
+                : "Your Answer"}
+            </label>
 
             <textarea
               id="answer"
               value={currentAnswer}
               onChange={handleAnswerChange}
-              placeholder="Type your answer here..."
+              placeholder={
+                interviewMode === "voice"
+                  ? "Your spoken answer will appear here in real time. You can also review or edit any words before submitting..."
+                  : "Type your answer here..."
+              }
               disabled={saving}
               rows={8}
             />
@@ -605,7 +1091,11 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
 
               <span>
                 <Clock size={15} />
-                Take your time
+                {interviewMode === "voice"
+                  ? isListening
+                    ? "Recording active"
+                    : "Review transcript before submitting"
+                  : "Take your time"}
               </span>
             </div>
           </div>

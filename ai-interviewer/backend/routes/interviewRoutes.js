@@ -16,6 +16,8 @@ router.post("/setup", protect, async (req, res) => {
     const role = String(req.body?.role || "Frontend Developer").trim();
     const type = String(req.body?.type || "Technical").trim();
     const difficulty = String(req.body?.difficulty || "Medium").trim();
+    const interviewMode =
+      req.body?.interviewMode === "voice" ? "voice" : "text";
 
     const totalQuestions = Math.min(
       Math.max(Number(req.body?.questions || req.body?.totalQuestions || 10), 1),
@@ -34,6 +36,7 @@ router.post("/setup", protect, async (req, res) => {
         role,
         type,
         difficulty,
+        interviewMode,
         questions: String(questionList.length),
         totalQuestions: questionList.length,
       },
@@ -53,6 +56,7 @@ router.post("/", protect, async (req, res) => {
       role,
       type,
       difficulty,
+      interviewMode,
       totalQuestions,
       score,
       performance,
@@ -65,6 +69,8 @@ router.post("/", protect, async (req, res) => {
         message: "Missing required interview details",
       });
     }
+
+    const normalizedMode = interviewMode === "voice" ? "voice" : "text";
 
     const numericScore = Math.min(
       Math.max(Number(score) || 0, 0),
@@ -104,6 +110,7 @@ router.post("/", protect, async (req, res) => {
       role: String(role).trim(),
       type: String(type).trim(),
       difficulty: String(difficulty).trim(),
+      interviewMode: normalizedMode,
       totalQuestions: numericCount,
       score: numericScore,
       performance:
@@ -160,6 +167,7 @@ router.post("/", protect, async (req, res) => {
           role: interview.role,
           type: interview.type,
           difficulty: interview.difficulty,
+          interviewMode: interview.interviewMode || "text",
           totalQuestions: interview.totalQuestions,
           score: interview.score,
           performance: interview.performance,
@@ -181,6 +189,7 @@ router.post("/", protect, async (req, res) => {
           role: interview.role,
           type: interview.type,
           difficulty: interview.difficulty,
+          interviewMode: interview.interviewMode || "text",
           totalQuestions: interview.totalQuestions,
           score: interview.score,
           performance: interview.performance,
@@ -230,6 +239,7 @@ router.get("/dashboard", protect, async (req, res) => {
       role: item.role,
       type: item.type,
       difficulty: item.difficulty,
+      interviewMode: item.interviewMode || "text",
       totalQuestions: item.totalQuestions,
       score: item.score,
       performance: item.performance,
@@ -277,6 +287,7 @@ router.get("/", protect, async (req, res) => {
         role: item.role,
         type: item.type,
         difficulty: item.difficulty,
+        interviewMode: item.interviewMode || "text",
         totalQuestions: item.totalQuestions,
         score: item.score,
         performance: item.performance,
@@ -314,6 +325,7 @@ router.get("/:id", protect, async (req, res) => {
         role: interview.role,
         type: interview.type,
         difficulty: interview.difficulty,
+        interviewMode: interview.interviewMode || "text",
         totalQuestions: interview.totalQuestions,
         score: interview.score,
         performance: interview.performance,

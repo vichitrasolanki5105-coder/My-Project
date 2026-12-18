@@ -22,6 +22,8 @@ import {
   Upload,
   Trash2,
   X,
+  Mic,
+  Keyboard,
 } from "lucide-react";
 
 import {
@@ -64,6 +66,20 @@ const DIFFICULTY_OPTIONS = [
 
 const QUESTION_PRESETS = ["5", "10", "15", "20"];
 const MAX_PDF_BYTES = 5 * 1024 * 1024;
+const ANSWER_MODE_OPTIONS = [
+  {
+    value: "text",
+    title: "Text Interview",
+    desc: "Type detailed answers at your own pace",
+    icon: Keyboard,
+  },
+  {
+    value: "voice",
+    title: "Voice Interview",
+    desc: "AI speaks questions aloud & transcribes your mic answers live",
+    icon: Mic,
+  },
+];
 
 function formatFileSize(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return "";
@@ -79,6 +95,7 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
   const [difficulty, setDifficulty] = useState("Medium");
   const [questions, setQuestions] = useState("10");
 
+  const [answerMode, setAnswerMode] = useState("text");
   const [questionSource, setQuestionSource] = useState("standard");
   const [selectedFile, setSelectedFile] = useState(null);
   const [resume, setResume] = useState(null);
@@ -234,6 +251,7 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
           role,
           type,
           difficulty,
+          interviewMode: answerMode,
           questions: String(data.questions?.length || numericQuestions),
           questionList: data.questions || [],
           source: "resume",
@@ -246,6 +264,7 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
         type,
         difficulty,
         questions: String(numericQuestions),
+        interviewMode: answerMode,
       });
 
       onStart({
@@ -253,8 +272,10 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
           role,
           type,
           difficulty,
+          interviewMode: answerMode,
           questions: String(numericQuestions),
         }),
+        interviewMode: answerMode,
         questionList: data.questionList || [],
         source: "standard",
       });
@@ -487,7 +508,47 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
               </div>
             </div>
 
-            {/* Step 5: Optional Resume Upload & Personalized Questions */}
+            {/* Step 5: Answer Mode (Text vs Voice) */}
+            <div className="setup-block">
+              <div className="setup-block-head">
+                <h2>
+                  <Mic size={19} />
+                  <span>Interview Mode</span>
+                </h2>
+                <span className="setup-step-tag">Step 5</span>
+              </div>
+
+              <div className="type-cards-grid">
+                {ANSWER_MODE_OPTIONS.map((item) => {
+                  const Icon = item.icon;
+                  const isSelected = answerMode === item.value;
+                  return (
+                    <button
+                      type="button"
+                      key={item.value}
+                      disabled={loading}
+                      className={`type-card ${isSelected ? "selected" : ""}`}
+                      onClick={() => setAnswerMode(item.value)}
+                    >
+                      <div className="type-card-top">
+                        <div className="type-card-icon">
+                          <Icon size={18} />
+                        </div>
+                        {isSelected && (
+                          <span className="type-card-check" aria-hidden="true">
+                            <Check size={13} />
+                          </span>
+                        )}
+                      </div>
+                      <strong>{item.title}</strong>
+                      <span>{item.desc}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Step 6: Optional Resume Upload & Personalized Questions */}
             <div className="setup-block">
               <div className="setup-block-head">
                 <h2>
@@ -691,6 +752,12 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
               <div className="summary-row">
                 <span>Questions</span>
                 <strong>{numericQuestions} Prompts</strong>
+              </div>
+              <div className="summary-row">
+                <span>Answer Mode</span>
+                <strong>
+                  {answerMode === "voice" ? "Voice (Mic + AI Speech)" : "Text"}
+                </strong>
               </div>
               <div className="summary-row">
                 <span>Question Source</span>

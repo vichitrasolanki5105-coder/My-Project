@@ -927,6 +927,7 @@ export default function Dashboard({
                         {item.type || "Technical"} •{" "}
                         {item.difficulty || "Medium"} •{" "}
                         {item.totalQuestions || 5} Qs
+                        {item.interviewMode === "voice" ? " • Voice" : ""}
                       </span>
                     </div>
                   </div>

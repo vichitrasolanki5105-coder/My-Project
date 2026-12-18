@@ -126,10 +126,16 @@ export function getMeApi() {
   return apiRequest("/auth/me", { method: "GET", auth: true });
 }
 
-export function setupInterviewApi({ role, type, difficulty, questions }) {
+export function setupInterviewApi({
+  role,
+  type,
+  difficulty,
+  questions,
+  interviewMode = "text",
+}) {
   return apiRequest("/interviews/setup", {
     method: "POST",
-    body: { role, type, difficulty, questions },
+    body: { role, type, difficulty, questions, interviewMode },
     auth: true,
   });
 }

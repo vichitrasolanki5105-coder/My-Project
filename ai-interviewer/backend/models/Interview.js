@@ -64,6 +64,12 @@ const interviewSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    interviewMode: {
+      type: String,
+      enum: ["text", "voice"],
+      default: "text",
+      trim: true,
+    },
     totalQuestions: {
       type: Number,
       required: true,
