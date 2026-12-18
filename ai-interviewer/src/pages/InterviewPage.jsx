@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, memo } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -14,7 +14,9 @@ import {
   AlertCircle,
   Lightbulb,
   Mic,
-  MicOff,
+  Pause,
+  Play,
+  Square,
   Volume2,
   VolumeX,
   Keyboard,
@@ -150,6 +152,54 @@ function getQuestionTopic(item) {
   return "";
 }
 
+const VoiceMicStatusBadge = memo(function VoiceMicStatusBadge({
+  micState,
+  isSpeaking,
+  micPermissionState,
+  sttSupported,
+}) {
+  const titleMap = {
+    listening: "Listening continuously...",
+    paused: "Recording paused",
+    error: "Microphone unavailable",
+    idle: isSpeaking
+      ? "AI Interviewer is reading the question..."
+      : "Microphone Ready",
+  };
+
+  const subtitleMap = {
+    listening: "Speak naturally — click Pause or Stop when finished",
+    paused: "Your transcript is saved — click Resume or edit below",
+    error:
+      micPermissionState === "denied"
+        ? "Allow microphone permission in browser settings, then click Retry"
+        : "Check your microphone or edit your answer directly below",
+    idle:
+      micPermissionState === "denied"
+        ? "Microphone blocked in browser settings"
+        : sttSupported
+        ? "Click Start Microphone when you are ready to speak"
+        : "Live Speech-to-Text unsupported in this browser — type below",
+  };
+
+  return (
+    <div className="voice-status-row">
+      <div
+        className={`voice-mic-badge state-${micState}${
+          isSpeaking && micState === "idle" ? " ai-reading" : ""
+        }`}
+        aria-hidden="true"
+      >
+        <Mic size={17} />
+      </div>
+      <div>
+        <strong>{titleMap[micState] || titleMap.idle}</strong>
+        <span>{subtitleMap[micState] || subtitleMap.idle}</span>
+      </div>
+    </div>
+  );
+});
+
 function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   const role = details?.role || "Software Developer";
   const type = details?.type || "Technical";
@@ -159,19 +209,25 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     details?.questionCount || details?.questions || 5
   );
 
-  const backendList =
-    Array.isArray(details?.questionList) && details.questionList.length > 0
-      ? details.questionList
-      : type.toLowerCase() === "hr"
-      ? fallbackHrQuestions
-      : fallbackTechnicalQuestions;
+  const backendList = useMemo(
+    () =>
+      Array.isArray(details?.questionList) && details.questionList.length > 0
+        ? details.questionList
+        : type.toLowerCase() === "hr"
+        ? fallbackHrQuestions
+        : fallbackTechnicalQuestions,
+    [details?.questionList, type]
+  );
 
   const totalQuestions = Math.min(
     Math.max(selectedCount, 1),
     backendList.length
   );
 
-  const questions = backendList.slice(0, totalQuestions);
+  const questions = useMemo(
+    () => backendList.slice(0, totalQuestions),
+    [backendList, totalQuestions]
+  );
 
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [answers, setAnswers] = useState(Array(totalQuestions).fill(""));
@@ -182,7 +238,8 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     details?.interviewMode === "voice"
   );
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const [isListening, setIsListening] = useState(false);
+  // Mic state: "idle" | "listening" | "paused" | "error"
+  const [micState, setMicState] = useState("idle");
   const [interimTranscript, setInterimTranscript] = useState("");
   const [voiceLang, setVoiceLang] = useState("en-US");
   const [voiceError, setVoiceError] = useState("");
@@ -195,8 +252,15 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   const [validationError, setValidationError] = useState("");
 
   const recognitionRef = useRef(null);
+  const startSessionRef = useRef(null);
+  const restartTimerRef = useRef(null);
+  const isStartingMicRef = useRef(false);
+  const micDesiredActiveRef = useRef(false);
+  const micPermissionRef = useRef("prompt");
   const activeQuestionRef = useRef(0);
   const interimRef = useRef("");
+  const questionsRef = useRef(questions);
+  const voiceLangRef = useRef(voiceLang);
 
   useEffect(() => {
     activeQuestionRef.current = currentQuestion;
@@ -206,25 +270,41 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     interimRef.current = interimTranscript;
   }, [interimTranscript]);
 
+  useEffect(() => {
+    questionsRef.current = questions;
+  }, [questions]);
+
+  useEffect(() => {
+    voiceLangRef.current = voiceLang;
+  }, [voiceLang]);
+
+  const isListening = micState === "listening";
   const ttsSupported = isSpeechSynthesisSupported();
   const sttSupported = isSpeechRecognitionSupported();
 
-  const stopListening = useCallback(({ commitInterim = true } = {}) => {
-    if (recognitionRef.current) {
-      const rec = recognitionRef.current;
-      recognitionRef.current = null;
-      rec.onresult = null;
-      rec.onerror = null;
-      rec.onend = null;
-      try {
-        rec.stop();
-      } catch {
-        // Ignore stop errors if already stopped
-      }
+  const clearRestartTimer = useCallback(() => {
+    if (restartTimerRef.current) {
+      clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
     }
+  }, []);
 
+  const detachRecognition = useCallback((rec) => {
+    if (!rec) return;
+    rec.onstart = null;
+    rec.onresult = null;
+    rec.onerror = null;
+    rec.onend = null;
+    try {
+      rec.stop();
+    } catch {
+      // Ignore stop errors if already stopped
+    }
+  }, []);
+
+  const commitPendingInterim = useCallback(() => {
     const pending = interimRef.current.trim();
-    if (commitInterim && pending) {
+    if (pending) {
       const targetIndex = activeQuestionRef.current;
       setAnswers((prev) => {
         const next = [...prev];
@@ -233,11 +313,33 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
         return next;
       });
     }
-
     interimRef.current = "";
     setInterimTranscript("");
-    setIsListening(false);
   }, []);
+
+  const stopListening = useCallback(
+    ({ commitInterim = true, targetState = "idle" } = {}) => {
+      micDesiredActiveRef.current = false;
+      isStartingMicRef.current = false;
+      clearRestartTimer();
+
+      if (recognitionRef.current) {
+        const rec = recognitionRef.current;
+        recognitionRef.current = null;
+        detachRecognition(rec);
+      }
+
+      if (commitInterim) {
+        commitPendingInterim();
+      } else {
+        interimRef.current = "";
+        setInterimTranscript("");
+      }
+
+      setMicState(targetState);
+    },
+    [clearRestartTimer, commitPendingInterim, detachRecognition]
+  );
 
   const handleStopSpeaking = useCallback(() => {
     stopSpeaking();
@@ -247,7 +349,8 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   const handleSpeakQuestion = useCallback(
     (textToRead) => {
       const questionText = String(
-        textToRead ?? getQuestionText(questions[activeQuestionRef.current])
+        textToRead ??
+          getQuestionText(questionsRef.current[activeQuestionRef.current])
       ).trim();
       if (!questionText) return;
 
@@ -260,7 +363,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
 
       setVoiceError("");
       speakText(questionText, {
-        lang: voiceLang,
+        lang: voiceLangRef.current,
         onStart: () => setIsSpeaking(true),
         onEnd: () => setIsSpeaking(false),
         onError: (msg) => {
@@ -269,25 +372,25 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
         },
       });
     },
-    [questions, ttsSupported, voiceLang]
+    [ttsSupported]
   );
 
   useEffect(() => {
     return () => {
-      stopListening({ commitInterim: false });
+      stopListening({ commitInterim: false, targetState: "idle" });
       stopSpeaking();
     };
   }, [stopListening]);
 
-  // Speak each new question aloud automatically when in Voice Mode + Auto-Read
-  const activeQuestionPrompt = getQuestionText(questions[currentQuestion]);
+  // Speak each new question aloud automatically ONLY when the question/mode changes
   useEffect(() => {
     if (finished || interviewMode !== "voice" || !autoSpeak || !ttsSupported) {
       return;
     }
 
+    const questionText = getQuestionText(questionsRef.current[currentQuestion]);
     const timer = setTimeout(() => {
-      handleSpeakQuestion(activeQuestionPrompt);
+      handleSpeakQuestion(questionText);
     }, 150);
 
     return () => {
@@ -296,7 +399,6 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
       setIsSpeaking(false);
     };
   }, [
-    activeQuestionPrompt,
     autoSpeak,
     currentQuestion,
     finished,
@@ -305,12 +407,148 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     ttsSupported,
   ]);
 
+  const startRecognitionSession = useCallback(() => {
+    if (recognitionRef.current || !micDesiredActiveRef.current) {
+      return;
+    }
+
+    const SpeechRecognitionCtor = getSpeechRecognitionConstructor();
+    if (!SpeechRecognitionCtor) {
+      micDesiredActiveRef.current = false;
+      setMicState("error");
+      setVoiceError(
+        "Speech-to-Text API is unavailable in this browser. You can type your answer below."
+      );
+      return;
+    }
+
+    const recognition = new SpeechRecognitionCtor();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = voiceLangRef.current;
+
+    recognition.onstart = () => {
+      isStartingMicRef.current = false;
+      if (micDesiredActiveRef.current) {
+        setMicState((prev) => (prev === "listening" ? prev : "listening"));
+      }
+    };
+
+    recognition.onresult = (event) => {
+      if (!micDesiredActiveRef.current) return;
+      let finalizedSegment = "";
+      let liveInterim = "";
+
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        const transcriptChunk = String(
+          event.results[i]?.[0]?.transcript || ""
+        );
+        if (event.results[i].isFinal) {
+          finalizedSegment += `${transcriptChunk} `;
+        } else {
+          liveInterim += transcriptChunk;
+        }
+      }
+
+      const cleanFinal = finalizedSegment.trim();
+      if (cleanFinal) {
+        const targetIdx = activeQuestionRef.current;
+        setAnswers((prev) => {
+          const next = [...prev];
+          const existing = String(next[targetIdx] || "").trim();
+          next[targetIdx] = existing ? `${existing} ${cleanFinal}` : cleanFinal;
+          return next;
+        });
+      }
+
+      const cleanInterim = liveInterim.trim();
+      if (interimRef.current !== cleanInterim) {
+        interimRef.current = cleanInterim;
+        setInterimTranscript(cleanInterim);
+      }
+    };
+
+    recognition.onerror = (event) => {
+      const code = String(event?.error || "").toLowerCase();
+      if (code === "aborted") {
+        return;
+      }
+
+      // Brief silence ("no-speech") is non-fatal when user is continuously recording
+      if (code === "no-speech" && micDesiredActiveRef.current) {
+        return;
+      }
+
+      micDesiredActiveRef.current = false;
+      isStartingMicRef.current = false;
+      clearRestartTimer();
+
+      if (code === "not-allowed" || code === "service-not-allowed") {
+        micPermissionRef.current = "denied";
+        setMicPermissionState("denied");
+      }
+
+      if (recognitionRef.current === recognition) {
+        recognitionRef.current = null;
+      }
+      detachRecognition(recognition);
+      commitPendingInterim();
+      setVoiceError(mapMicrophoneError(event));
+      setMicState("error");
+    };
+
+    recognition.onend = () => {
+      if (recognitionRef.current === recognition) {
+        recognitionRef.current = null;
+      }
+      isStartingMicRef.current = false;
+      commitPendingInterim();
+
+      // Seamless continuous recording: browsers often end a session after pauses;
+      // keep micState="listening" steady and restart cleanly until user pauses/stops.
+      if (micDesiredActiveRef.current) {
+        clearRestartTimer();
+        restartTimerRef.current = setTimeout(() => {
+          restartTimerRef.current = null;
+          if (micDesiredActiveRef.current && !recognitionRef.current) {
+            startSessionRef.current?.();
+          }
+        }, 250);
+        return;
+      }
+
+      setMicState((prev) =>
+        prev === "paused" || prev === "error" ? prev : "idle"
+      );
+    };
+
+    recognitionRef.current = recognition;
+    try {
+      recognition.start();
+    } catch (err) {
+      if (recognitionRef.current === recognition) {
+        recognitionRef.current = null;
+      }
+      micDesiredActiveRef.current = false;
+      isStartingMicRef.current = false;
+      setMicState("error");
+      setVoiceError(mapMicrophoneError(err));
+    }
+  }, [clearRestartTimer, commitPendingInterim, detachRecognition]);
+
+  useEffect(() => {
+    startSessionRef.current = startRecognitionSession;
+  }, [startRecognitionSession]);
+
   const handleStartListening = async () => {
-    if (saving || isListening) return;
+    if (saving || isListening || isStartingMicRef.current) return;
+    isStartingMicRef.current = true;
     setVoiceError("");
     setValidationError("");
 
     if (!sttSupported) {
+      isStartingMicRef.current = false;
+      setMicState("error");
       setVoiceError(
         "Speech-to-Text is not supported in this browser. Please use Chrome or Edge for live voice recording, or type your answer below."
       );
@@ -320,111 +558,40 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     // Stop AI speech before turning on microphone to avoid echo
     handleStopSpeaking();
 
-    const permission = await ensureMicrophonePermission();
-    if (!permission.granted) {
-      setMicPermissionState("denied");
-      setVoiceError(permission.error);
-      return;
-    }
-    setMicPermissionState("granted");
-
-    const SpeechRecognitionCtor = getSpeechRecognitionConstructor();
-    if (!SpeechRecognitionCtor) {
-      setVoiceError(
-        "Speech-to-Text API is unavailable in this browser. You can type your answer below."
-      );
-      return;
+    if (micPermissionRef.current !== "granted") {
+      const permission = await ensureMicrophonePermission();
+      if (!permission.granted) {
+        isStartingMicRef.current = false;
+        micPermissionRef.current = "denied";
+        setMicPermissionState("denied");
+        setMicState("error");
+        setVoiceError(permission.error);
+        return;
+      }
+      micPermissionRef.current = "granted";
+      setMicPermissionState("granted");
     }
 
-    try {
-      const recognition = new SpeechRecognitionCtor();
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.lang = voiceLang;
+    micDesiredActiveRef.current = true;
+    setMicState("listening");
+    startRecognitionSession();
+  };
 
-      recognition.onstart = () => {
-        setIsListening(true);
-      };
+  const handlePauseListening = () => {
+    if (!isListening || saving) return;
+    stopListening({ commitInterim: true, targetState: "paused" });
+  };
 
-      recognition.onresult = (event) => {
-        let finalizedSegment = "";
-        let liveInterim = "";
-
-        for (let i = event.resultIndex; i < event.results.length; i += 1) {
-          const transcriptChunk = String(
-            event.results[i]?.[0]?.transcript || ""
-          );
-          if (event.results[i].isFinal) {
-            finalizedSegment += `${transcriptChunk} `;
-          } else {
-            liveInterim += transcriptChunk;
-          }
-        }
-
-        const cleanFinal = finalizedSegment.trim();
-        if (cleanFinal) {
-          const targetIdx = activeQuestionRef.current;
-          setAnswers((prev) => {
-            const next = [...prev];
-            const existing = String(next[targetIdx] || "").trim();
-            next[targetIdx] = existing ? `${existing} ${cleanFinal}` : cleanFinal;
-            return next;
-          });
-        }
-
-        const cleanInterim = liveInterim.trim();
-        interimRef.current = cleanInterim;
-        setInterimTranscript(cleanInterim);
-      };
-
-      recognition.onerror = (event) => {
-        if (event?.error === "aborted") {
-          return;
-        }
-        if (
-          event?.error === "not-allowed" ||
-          event?.error === "service-not-allowed"
-        ) {
-          setMicPermissionState("denied");
-        }
-        setVoiceError(mapMicrophoneError(event));
-        recognitionRef.current = null;
-        setIsListening(false);
-        interimRef.current = "";
-        setInterimTranscript("");
-      };
-
-      recognition.onend = () => {
-        const pending = interimRef.current.trim();
-        if (pending) {
-          const targetIdx = activeQuestionRef.current;
-          setAnswers((prev) => {
-            const next = [...prev];
-            const existing = String(next[targetIdx] || "").trim();
-            next[targetIdx] = existing ? `${existing} ${pending}` : pending;
-            return next;
-          });
-        }
-        interimRef.current = "";
-        setInterimTranscript("");
-        recognitionRef.current = null;
-        setIsListening(false);
-      };
-
-      recognitionRef.current = recognition;
-      recognition.start();
-    } catch (err) {
-      recognitionRef.current = null;
-      setIsListening(false);
-      setVoiceError(mapMicrophoneError(err));
-    }
+  const handleStopListening = () => {
+    if (saving) return;
+    stopListening({ commitInterim: true, targetState: "idle" });
   };
 
   const handleModeSwitch = (nextMode) => {
     if (saving || nextMode === interviewMode) return;
     setVoiceError("");
     if (nextMode === "text") {
-      stopListening({ commitInterim: true });
+      stopListening({ commitInterim: true, targetState: "idle" });
       handleStopSpeaking();
     }
     setInterviewMode(nextMode);
@@ -435,7 +602,8 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
 
   const handleClearCurrentAnswer = () => {
     if (saving) return;
-    stopListening({ commitInterim: false });
+    stopListening({ commitInterim: false, targetState: "idle" });
+    setVoiceError("");
     setValidationError("");
     setAnswers((prev) => {
       const next = [...prev];
@@ -484,8 +652,11 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
 
   const handleNext = async () => {
     const pendingVoice = interimRef.current.trim();
-    if (isListening || pendingVoice) {
-      stopListening({ commitInterim: true });
+    if (isListening || micState === "paused" || pendingVoice) {
+      stopListening({ commitInterim: true, targetState: "idle" });
+    } else if (micState === "error") {
+      setMicState("idle");
+      setVoiceError("");
     }
     handleStopSpeaking();
 
@@ -552,8 +723,9 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   };
 
   const handlePrevious = () => {
-    stopListening({ commitInterim: true });
+    stopListening({ commitInterim: true, targetState: "idle" });
     handleStopSpeaking();
+    setVoiceError("");
     setValidationError("");
     if (currentQuestion > 0) {
       setCurrentQuestion((prev) => prev - 1);
@@ -561,7 +733,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   };
 
   const handleRestart = () => {
-    stopListening({ commitInterim: false });
+    stopListening({ commitInterim: false, targetState: "idle" });
     handleStopSpeaking();
     setAnswers(Array(totalQuestions).fill(""));
     setCurrentQuestion(0);
@@ -960,30 +1132,12 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
           {interviewMode === "voice" && (
             <div className="voice-recorder-panel">
               <div className="voice-recorder-header">
-                <div className="voice-status-row">
-                  <span
-                    className={`voice-status-dot ${
-                      isListening ? "listening" : isSpeaking ? "speaking" : ""
-                    }`}
-                    aria-hidden="true"
-                  />
-                  <div>
-                    <strong>
-                      {isListening
-                        ? "Listening to your answer..."
-                        : isSpeaking
-                        ? "AI Interviewer is reading the question..."
-                        : "Microphone Ready"}
-                    </strong>
-                    <span>
-                      {micPermissionState === "denied"
-                        ? "Microphone blocked in browser settings"
-                        : sttSupported
-                        ? "Click Start Microphone and speak clearly"
-                        : "Live Speech-to-Text unsupported in this browser — type below"}
-                    </span>
-                  </div>
-                </div>
+                <VoiceMicStatusBadge
+                  micState={micState}
+                  isSpeaking={isSpeaking}
+                  micPermissionState={micPermissionState}
+                  sttSupported={sttSupported}
+                />
 
                 <label className="voice-lang-select-wrap">
                   <span>Accent</span>
@@ -1001,29 +1155,57 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
               </div>
 
               <div className="voice-recorder-actions">
-                {!isListening ? (
+                {micState !== "listening" ? (
                   <button
                     type="button"
                     className="voice-mic-btn start"
                     disabled={saving || !sttSupported}
                     onClick={handleStartListening}
                   >
-                    <Mic size={17} />
+                    {micState === "paused" ? <Play size={16} /> : <Mic size={17} />}
                     <span>
-                      {currentAnswer.trim()
+                      {micState === "paused"
+                        ? "Resume Recording"
+                        : micState === "error"
+                        ? "Retry Microphone"
+                        : currentAnswer.trim()
                         ? "Continue Recording"
                         : "Start Microphone"}
                     </span>
                   </button>
                 ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="voice-mic-btn pause"
+                      disabled={saving}
+                      onClick={handlePauseListening}
+                    >
+                      <Pause size={16} />
+                      <span>Pause</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="voice-mic-btn stop"
+                      disabled={saving}
+                      onClick={handleStopListening}
+                    >
+                      <Square size={15} />
+                      <span>Stop Recording</span>
+                    </button>
+                  </>
+                )}
+
+                {micState === "paused" && (
                   <button
                     type="button"
                     className="voice-mic-btn stop"
                     disabled={saving}
-                    onClick={() => stopListening({ commitInterim: true })}
+                    onClick={handleStopListening}
                   >
-                    <MicOff size={17} />
-                    <span>Stop Recording</span>
+                    <Square size={15} />
+                    <span>Finish Recording</span>
                   </button>
                 )}
 
@@ -1092,8 +1274,12 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
               <span>
                 <Clock size={15} />
                 {interviewMode === "voice"
-                  ? isListening
+                  ? micState === "listening"
                     ? "Recording active"
+                    : micState === "paused"
+                    ? "Recording paused"
+                    : micState === "error"
+                    ? "Microphone error — type or retry"
                     : "Review transcript before submitting"
                   : "Take your time"}
               </span>
