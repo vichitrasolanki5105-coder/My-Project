@@ -1,52 +1,19 @@
-import { useEffect, useMemo, useRef } from "react";
-import { RotateCcw } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, Copy, Maximize2, Minimize2, RotateCcw } from "lucide-react";
 import { Compartment, EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import {
-  EditorView,
-  crosshairCursor,
-  drawSelection,
-  dropCursor,
-  highlightActiveLine,
-  highlightActiveLineGutter,
-  keymap,
-  lineNumbers,
-  rectangularSelection,
-} from "@codemirror/view";
-import {
-  defaultKeymap,
-  history,
-  historyKeymap,
-  indentWithTab,
-} from "@codemirror/commands";
-import {
-  bracketMatching,
-  defaultHighlightStyle,
-  foldGutter,
-  foldKeymap,
-  indentOnInput,
-  indentUnit,
-  syntaxHighlighting,
-} from "@codemirror/language";
-import { oneDark } from "@codemirror/theme-one-dark";
-import { javascript } from "@codemirror/lang-javascript";
-import { python } from "@codemirror/lang-python";
-import { java } from "@codemirror/lang-java";
-import { cpp } from "@codemirror/lang-cpp";
+  createCodeEditorExtensions,
+  getLanguageExtension,
+} from "../utils/codeEditorExtensions";
 import "./CodeEditor.css";
 
-function getLanguageExtension(language) {
-  switch (language) {
-    case "python":
-      return [python(), indentUnit.of("    "), EditorState.tabSize.of(4)];
-    case "java":
-      return [java(), indentUnit.of("    "), EditorState.tabSize.of(4)];
-    case "cpp":
-      return [cpp(), indentUnit.of("    "), EditorState.tabSize.of(4)];
-    case "javascript":
-    default:
-      return [javascript(), indentUnit.of("  "), EditorState.tabSize.of(2)];
-  }
-}
+const LANGUAGE_META = {
+  javascript: { label: "JavaScript", runtime: "Node.js", fileName: "solution.js" },
+  python: { label: "Python 3", runtime: "Python", fileName: "solution.py" },
+  java: { label: "Java", runtime: "OpenJDK", fileName: "Main.java" },
+  cpp: { label: "C++17", runtime: "GCC", fileName: "main.cpp" },
+};
 
 export default function CodeEditor({
   value = "",
@@ -60,6 +27,9 @@ export default function CodeEditor({
   const onChangeRef = useRef(onChange);
   const languageCompartmentRef = useRef(new Compartment());
   const editableCompartmentRef = useRef(new Compartment());
+
+  const [copied, setCopied] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -79,39 +49,15 @@ export default function CodeEditor({
 
     const state = EditorState.create({
       doc: normalizedValue,
-      extensions: [
-        lineNumbers(),
-        highlightActiveLineGutter(),
-        history(),
-        foldGutter(),
-        drawSelection(),
-        dropCursor(),
-        EditorState.allowMultipleSelections.of(true),
-        indentOnInput(),
-        bracketMatching(),
-        rectangularSelection(),
-        crosshairCursor(),
-        highlightActiveLine(),
-        syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
-        oneDark,
-        languageCompartment.of(getLanguageExtension(language)),
-        editableCompartment.of([
-          EditorView.editable.of(!disabled),
-          EditorState.readOnly.of(disabled),
-        ]),
-        keymap.of([
-          ...defaultKeymap,
-          ...historyKeymap,
-          ...foldKeymap,
-          indentWithTab,
-        ]),
-        EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
-            const nextDoc = update.state.doc.toString();
-            onChangeRef.current?.(nextDoc);
-          }
-        }),
-      ],
+      extensions: createCodeEditorExtensions({
+        language,
+        disabled,
+        languageCompartment,
+        editableCompartment,
+        onDocChanged: (nextDoc) => {
+          onChangeRef.current?.(nextDoc);
+        },
+      }),
     });
 
     const view = new EditorView({
@@ -129,7 +75,7 @@ export default function CodeEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Reconfigure language syntax highlighting and indent unit when language changes
+  // Reconfigure language syntax highlighting, brackets, and indent unit on language change
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
@@ -168,41 +114,96 @@ export default function CodeEditor({
     }
   }, [normalizedValue]);
 
+  // Allow Escape key to exit fullscreen IDE mode
+  useEffect(() => {
+    if (!isFullscreen) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isFullscreen]);
+
+  const handleCopyCode = async () => {
+    if (!normalizedValue) return;
+    try {
+      await navigator.clipboard.writeText(normalizedValue);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  };
+
   const lineCount = useMemo(
     () => Math.max(1, normalizedValue.split("\n").length),
     [normalizedValue]
   );
 
-  const languageLabelMap = {
-    javascript: "JavaScript (Node.js)",
-    python: "Python 3",
-    java: "Java (OpenJDK)",
-    cpp: "C++17 (GCC)",
+  const langMeta = LANGUAGE_META[language] || {
+    label: language,
+    runtime: "Runtime",
+    fileName: "solution.txt",
   };
 
   return (
-    <div className="code-editor-shell">
+    <div
+      className={`code-editor-shell${isFullscreen ? " is-fullscreen" : ""}`}
+      role="region"
+      aria-label="IDE Code Editor"
+    >
       <div className="code-editor-toolbar">
-        <div className="code-editor-dots" aria-hidden="true">
-          <span />
-          <span />
-          <span />
-        </div>
-        <span className="code-editor-lang-pill">
-          {languageLabelMap[language] || language}
-        </span>
+        <div className="code-editor-title-group">
+          <div className="code-editor-dots" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </div>
 
-        {onReset && (
+          <span className="code-editor-file-tab">{langMeta.fileName}</span>
+
+          <span className="code-editor-lang-pill">
+            {langMeta.label} • {langMeta.runtime}
+          </span>
+        </div>
+
+        <div className="code-editor-controls">
           <button
             type="button"
-            className="code-reset-btn"
-            disabled={disabled}
-            onClick={onReset}
+            className="code-tool-btn"
+            onClick={handleCopyCode}
+            title="Copy code to clipboard"
           >
-            <RotateCcw size={13} />
-            <span>Reset Template</span>
+            {copied ? <Check size={13} /> : <Copy size={13} />}
+            <span>{copied ? "Copied" : "Copy Code"}</span>
           </button>
-        )}
+
+          {onReset && (
+            <button
+              type="button"
+              className="code-tool-btn"
+              disabled={disabled}
+              onClick={onReset}
+              title="Reset editor to starter template"
+            >
+              <RotateCcw size={13} />
+              <span>Reset Code</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="code-tool-btn"
+            onClick={() => setIsFullscreen((prev) => !prev)}
+            aria-pressed={isFullscreen}
+            title={isFullscreen ? "Exit Fullscreen (Esc)" : "Fullscreen Editor"}
+          >
+            {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+            <span>{isFullscreen ? "Exit Fullscreen" : "Fullscreen"}</span>
+          </button>
+        </div>
       </div>
 
       <div
@@ -212,8 +213,12 @@ export default function CodeEditor({
       />
 
       <div className="code-editor-footer">
-        <span>Tab / Enter Auto-Indent Enabled</span>
-        <span>{lineCount} {lineCount === 1 ? "line" : "lines"}</span>
+        <span>
+          UTF-8 • Auto-Close Brackets &amp; Quotes • Tab / Enter Auto-Indent
+        </span>
+        <span>
+          {lineCount} {lineCount === 1 ? "line" : "lines"}
+        </span>
       </div>
     </div>
   );

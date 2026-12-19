@@ -25,7 +25,7 @@ import {
   AlertTriangle,
   Terminal,
   CheckCircle2,
-  XCircle,
+  Loader2,
   Code2,
   FileText,
 } from "lucide-react";
@@ -36,6 +36,7 @@ import {
   submitCodingSolutionApi,
 } from "../utils/api";
 import CodeEditor from "../components/CodeEditor";
+import CodingResultsPanel from "../components/CodingResultsPanel";
 import {
   getDefaultStarterCode,
   normalizeCodeFormatting,
@@ -287,8 +288,12 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   const [codingSubmissions, setCodingSubmissions] = useState(() =>
     Array(totalQuestions).fill(null)
   );
+  const [selectedTestCaseByQuestion, setSelectedTestCaseByQuestion] = useState(
+    () => Array(totalQuestions).fill(0)
+  );
   const [customStdin, setCustomStdin] = useState("");
   const [codingRunning, setCodingRunning] = useState(false);
+  const [codingAction, setCodingAction] = useState(null);
   const [codingError, setCodingError] = useState("");
 
   const [timeRemainingByQuestion, setTimeRemainingByQuestion] = useState(() =>
@@ -991,7 +996,10 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
       setCodingLanguage(defaultLang);
       setCodingLanguageByQuestion(Array(totalQuestions).fill(defaultLang));
       setCodingSubmissions(Array(totalQuestions).fill(null));
+      setSelectedTestCaseByQuestion(Array(totalQuestions).fill(0));
       setAnswers(questions.map((q) => getFormattedStarter(q, defaultLang)));
+      setCodingRunning(false);
+      setCodingAction(null);
       setCodingError("");
       setCustomStdin("");
     } else {
@@ -1031,6 +1039,16 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
       next[currentQuestion] = starter;
       return next;
     });
+    setCodingSubmissions((prev) => {
+      const next = [...prev];
+      next[currentQuestion] = null;
+      return next;
+    });
+    setSelectedTestCaseByQuestion((prev) => {
+      const next = [...prev];
+      next[currentQuestion] = 0;
+      return next;
+    });
     setCodingError("");
   };
 
@@ -1054,28 +1072,68 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
       next[currentQuestion] = null;
       return next;
     });
+    setSelectedTestCaseByQuestion((prev) => {
+      const next = [...prev];
+      next[currentQuestion] = 0;
+      return next;
+    });
   };
 
-  const handleRunCode = async ({ useCustomInput = false } = {}) => {
+  const executeCodingSolution = async ({ mode }) => {
     if (!isCodingInterview || codingRunning || saving || isPaused) return;
     const code = answers[currentQuestion] || "";
     if (!code.trim()) {
-      setCodingError("Please write some code before running.");
+      setCodingError(
+        mode === "submit"
+          ? "Please write some code before submitting."
+          : "Please write some code before running."
+      );
       return;
     }
 
+    const targetIndex = currentQuestion;
     setCodingRunning(true);
+    setCodingAction(mode);
     setCodingError("");
+    if (mode === "submit") {
+      setValidationError("");
+    }
+
+    // Clear stale test results before every new execution
+    setCodingSubmissions((prev) => {
+      const next = [...prev];
+      next[targetIndex] = null;
+      return next;
+    });
+    setSelectedTestCaseByQuestion((prev) => {
+      const next = [...prev];
+      next[targetIndex] = 0;
+      return next;
+    });
+
     try {
-      const res = await runCodingTestCasesApi({
-        questionId: currentQuestionObj?.id,
-        language: activeCodingLang,
-        code,
-        customInput: useCustomInput ? customStdin : undefined,
-      });
+      const res =
+        mode === "submit"
+          ? await submitCodingSolutionApi({
+              questionId: currentQuestionObj?.id,
+              language: activeCodingLang,
+              code,
+            })
+          : await runCodingTestCasesApi({
+              questionId: currentQuestionObj?.id,
+              language: activeCodingLang,
+              code,
+              customInput: mode === "custom" ? customStdin : undefined,
+            });
+
       setCodingSubmissions((prev) => {
         const next = [...prev];
-        next[currentQuestion] = res;
+        next[targetIndex] = res;
+        return next;
+      });
+      setSelectedTestCaseByQuestion((prev) => {
+        const next = [...prev];
+        next[targetIndex] = 0;
         return next;
       });
     } catch (err) {
@@ -1083,44 +1141,23 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
         onAuthExpired();
         return;
       }
-      setCodingError(err.message || "Code execution failed.");
+      setCodingError(
+        err.message ||
+          (mode === "submit"
+            ? "Failed to evaluate solution."
+            : "Code execution failed.")
+      );
     } finally {
       setCodingRunning(false);
+      setCodingAction(null);
     }
   };
 
-  const handleSubmitCodingSolution = async () => {
-    if (!isCodingInterview || codingRunning || saving || isPaused) return;
-    const code = answers[currentQuestion] || "";
-    if (!code.trim()) {
-      setCodingError("Please write some code before submitting.");
-      return;
-    }
+  const handleRunCode = ({ useCustomInput = false } = {}) =>
+    executeCodingSolution({ mode: useCustomInput ? "custom" : "run" });
 
-    setCodingRunning(true);
-    setCodingError("");
-    setValidationError("");
-    try {
-      const res = await submitCodingSolutionApi({
-        questionId: currentQuestionObj?.id,
-        language: activeCodingLang,
-        code,
-      });
-      setCodingSubmissions((prev) => {
-        const next = [...prev];
-        next[currentQuestion] = res;
-        return next;
-      });
-    } catch (err) {
-      if (err.status === 401 && onAuthExpired) {
-        onAuthExpired();
-        return;
-      }
-      setCodingError(err.message || "Failed to evaluate solution.");
-    } finally {
-      setCodingRunning(false);
-    }
-  };
+  const handleSubmitCodingSolution = () =>
+    executeCodingSolution({ mode: "submit" });
 
   const progress = ((currentQuestion + 1) / totalQuestions) * 100;
   const currentTopic = getQuestionTopic(questions[currentQuestion]);
@@ -1751,9 +1788,15 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                   disabled={codingRunning || saving || isPaused}
                   onClick={() => handleRunCode({ useCustomInput: false })}
                 >
-                  <Play size={15} />
+                  {codingRunning && codingAction === "run" ? (
+                    <Loader2 size={15} className="coding-btn-spin" />
+                  ) : (
+                    <Play size={15} />
+                  )}
                   <span>
-                    {codingRunning ? "Executing..." : "Run Sample Tests"}
+                    {codingRunning && codingAction === "run"
+                      ? "Running Code..."
+                      : "Run Code"}
                   </span>
                 </button>
 
@@ -1764,8 +1807,16 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                     disabled={codingRunning || saving || isPaused}
                     onClick={() => handleRunCode({ useCustomInput: true })}
                   >
-                    <Terminal size={15} />
-                    <span>Run Custom Input</span>
+                    {codingRunning && codingAction === "custom" ? (
+                      <Loader2 size={15} className="coding-btn-spin" />
+                    ) : (
+                      <Terminal size={15} />
+                    )}
+                    <span>
+                      {codingRunning && codingAction === "custom"
+                        ? "Executing..."
+                        : "Run Custom Input"}
+                    </span>
                   </button>
                 )}
 
@@ -1775,9 +1826,15 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                   disabled={codingRunning || saving || isPaused}
                   onClick={handleSubmitCodingSolution}
                 >
-                  <CheckCircle2 size={15} />
+                  {codingRunning && codingAction === "submit" ? (
+                    <Loader2 size={15} className="coding-btn-spin" />
+                  ) : (
+                    <CheckCircle2 size={15} />
+                  )}
                   <span>
-                    {codingRunning ? "Evaluating..." : "Submit Code"}
+                    {codingRunning && codingAction === "submit"
+                      ? "Evaluating..."
+                      : "Submit Code"}
                   </span>
                 </button>
 
@@ -1795,72 +1852,21 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                 </div>
               )}
 
-              {activeCodingSubmission && (
-                <div className="coding-results-panel">
-                  <div className="coding-results-head">
-                    <div className="coding-verdict-row">
-                      {activeCodingSubmission.passed ? (
-                        <CheckCircle2 size={18} className="verdict-pass" />
-                      ) : (
-                        <XCircle size={18} className="verdict-fail" />
-                      )}
-                      <strong>
-                        {activeCodingSubmission.executionStatus} (
-                        {activeCodingSubmission.passedCount}/
-                        {activeCodingSubmission.totalCount} Passed)
-                      </strong>
-                    </div>
-                    <span className="answer-score">
-                      {activeCodingSubmission.score}/100
-                    </span>
-                  </div>
-
-                  {activeCodingSubmission.compilationError && (
-                    <div className="coding-compile-error-box">
-                      <strong>Compilation Error</strong>
-                      <pre>{activeCodingSubmission.compilationError}</pre>
-                    </div>
-                  )}
-
-                  <div className="coding-testcase-list">
-                    {(activeCodingSubmission.results || []).map((tc) => (
-                      <div
-                        key={tc.testCaseIndex}
-                        className={`coding-tc-card ${
-                          tc.passed ? "tc-pass" : "tc-fail"
-                        }`}
-                      >
-                        <div className="coding-tc-head">
-                          <span>
-                            Test Case #{tc.testCaseIndex}
-                            {tc.isHidden ? " (Hidden)" : ""}
-                          </span>
-                          <strong>{tc.statusDescription}</strong>
-                        </div>
-                        {!tc.isHidden && (
-                          <div className="coding-tc-io">
-                            <div>
-                              <small>Input</small>
-                              <pre>{tc.input}</pre>
-                            </div>
-                            <div>
-                              <small>Expected</small>
-                              <pre>{tc.expectedOutput}</pre>
-                            </div>
-                            <div>
-                              <small>Actual</small>
-                              <pre>{tc.actualOutput || "(empty)"}</pre>
-                            </div>
-                          </div>
-                        )}
-                        {tc.stderr && (
-                          <pre className="coding-tc-stderr">{tc.stderr}</pre>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+              <CodingResultsPanel
+                submission={activeCodingSubmission}
+                running={codingRunning}
+                runningAction={codingAction || "run"}
+                selectedCaseIndex={
+                  selectedTestCaseByQuestion[currentQuestion] ?? 0
+                }
+                onSelectCase={(idx) =>
+                  setSelectedTestCaseByQuestion((prev) => {
+                    const next = [...prev];
+                    next[currentQuestion] = idx;
+                    return next;
+                  })
+                }
+              />
             </div>
           )}
 

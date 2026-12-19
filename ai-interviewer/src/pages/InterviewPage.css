@@ -1117,6 +1117,19 @@
   cursor: not-allowed;
 }
 
+.coding-btn-spin {
+  animation: codingBtnSpin 0.9s linear infinite;
+}
+
+@keyframes codingBtnSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .coding-elapsed-inline {
   margin-left: auto;
   display: inline-flex;
