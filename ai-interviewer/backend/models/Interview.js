@@ -15,6 +15,11 @@ const responseItemSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    timeTakenSeconds: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
   },
   { _id: false }
 );
@@ -69,6 +74,16 @@ const interviewSchema = new mongoose.Schema(
       enum: ["text", "voice"],
       default: "text",
       trim: true,
+    },
+    questionTimeLimitSeconds: {
+      type: Number,
+      default: 120,
+      min: 0,
+    },
+    totalDurationSeconds: {
+      type: Number,
+      default: 0,
+      min: 0,
     },
     totalQuestions: {
       type: Number,

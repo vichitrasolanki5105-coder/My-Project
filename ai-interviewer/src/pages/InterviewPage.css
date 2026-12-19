@@ -405,8 +405,8 @@
 
 .result-stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 20px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 18px;
   margin-bottom: 45px;
 }
 
@@ -819,10 +819,130 @@
   background: rgba(168, 85, 247, 0.06);
 }
 
+@media (max-width: 900px) {
+  .result-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
 @media (max-width: 640px) {
   .ai-summary-columns {
     grid-template-columns: 1fr;
   }
+}
+
+/* ================= INTERVIEW TIMER ================= */
+
+.question-timer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: rgba(168, 85, 247, 0.14);
+  border: 1px solid rgba(192, 132, 252, 0.35);
+  color: #f3e8ff;
+}
+
+.question-timer-pill small {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: #c084fc;
+}
+
+.question-timer-pill.phase-warning {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fef3c7;
+}
+
+.question-timer-pill.phase-warning small {
+  color: #fbbf24;
+}
+
+.question-timer-pill.phase-expired {
+  background: rgba(244, 63, 94, 0.18);
+  border-color: rgba(244, 63, 94, 0.5);
+  color: #fecdd3;
+}
+
+.question-timer-pill.phase-paused {
+  background: rgba(148, 163, 184, 0.14);
+  border-color: rgba(148, 163, 184, 0.35);
+  color: #e2e8f0;
+}
+
+.timer-pause-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid #352942;
+  background: rgba(16, 13, 28, 0.9);
+  color: #c4bdd5;
+  transition: all 0.2s ease;
+}
+
+.timer-pause-btn:hover:not(:disabled) {
+  border-color: #a855f7;
+  color: #ffffff;
+}
+
+.timer-pause-btn.paused {
+  background: rgba(16, 185, 129, 0.15);
+  border-color: rgba(16, 185, 129, 0.42);
+  color: #6ee7b7;
+}
+
+.timer-pause-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.timer-warning-banner,
+.timer-paused-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 15px;
+  margin-bottom: 18px;
+  border-radius: 12px;
+  font-size: 13.5px;
+}
+
+.timer-warning-banner {
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  color: #fde68a;
+}
+
+.timer-paused-banner {
+  background: rgba(168, 85, 247, 0.12);
+  border: 1px solid rgba(168, 85, 247, 0.38);
+  color: #e9d5ff;
+}
+
+.answer-time-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 10px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(168, 85, 247, 0.12);
+  border: 1px solid rgba(168, 85, 247, 0.26);
+  color: #d8b4fe;
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
 /* ================= VOICE INTERVIEW MODE ================= */

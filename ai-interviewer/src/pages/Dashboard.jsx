@@ -994,6 +994,19 @@ export default function Dashboard({
               {formatDateLabel(selectedInterview.date)} • Score:{" "}
               <strong>{selectedInterview.score}%</strong> (
               {selectedInterview.performance})
+              {Number(selectedInterview.totalDurationSeconds) > 0 && (
+                <>
+                  {" "}
+                  • Duration:{" "}
+                  <strong>
+                    {selectedInterview.totalDurationSeconds < 60
+                      ? `${selectedInterview.totalDurationSeconds}s`
+                      : `${Math.floor(selectedInterview.totalDurationSeconds / 60)}m ${
+                          selectedInterview.totalDurationSeconds % 60
+                        }s`}
+                  </strong>
+                </>
+              )}
             </p>
 
             {selectedInterview.aiFeedback?.summary && (
@@ -1012,7 +1025,12 @@ export default function Dashboard({
                 selectedInterview.responses.map((resp, idx) => (
                   <div className="dash-resp-card" key={idx}>
                     <div className="dash-resp-head">
-                      <span>Question {idx + 1}</span>
+                      <span>
+                        Question {idx + 1}
+                        {Number(resp.timeTakenSeconds) > 0
+                          ? ` • ${resp.timeTakenSeconds}s`
+                          : ""}
+                      </span>
                       <strong>{resp.score}/100</strong>
                     </div>
                     <h4>{resp.question}</h4>

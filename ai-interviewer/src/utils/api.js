@@ -132,10 +132,18 @@ export function setupInterviewApi({
   difficulty,
   questions,
   interviewMode = "text",
+  questionTimeLimitSeconds = 120,
 }) {
   return apiRequest("/interviews/setup", {
     method: "POST",
-    body: { role, type, difficulty, questions, interviewMode },
+    body: {
+      role,
+      type,
+      difficulty,
+      questions,
+      interviewMode,
+      questionTimeLimitSeconds,
+    },
     auth: true,
   });
 }

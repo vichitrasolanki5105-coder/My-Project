@@ -32,6 +32,14 @@ import {
   deleteResumeApi,
   generateResumeQuestionsApi,
 } from "../utils/api";
+import {
+  DEFAULT_QUESTION_TIME_SECONDS,
+  MIN_QUESTION_TIME_SECONDS,
+  MAX_QUESTION_TIME_SECONDS,
+  clampQuestionTimeLimit,
+  formatCountdown,
+  formatDurationLabel,
+} from "../utils/timer";
 import "./InterviewSetup.css";
 
 const ROLE_OPTIONS = [
@@ -65,6 +73,12 @@ const DIFFICULTY_OPTIONS = [
 ];
 
 const QUESTION_PRESETS = ["5", "10", "15", "20"];
+const TIME_LIMIT_PRESETS = [
+  { seconds: 60, label: "1 min", desc: "Fast-paced" },
+  { seconds: 90, label: "1.5 min", desc: "Balanced" },
+  { seconds: 120, label: "2 min", desc: "Standard" },
+  { seconds: 180, label: "3 min", desc: "Deep dive" },
+];
 const MAX_PDF_BYTES = 5 * 1024 * 1024;
 const ANSWER_MODE_OPTIONS = [
   {
@@ -94,6 +108,9 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
   const [type, setType] = useState("Technical");
   const [difficulty, setDifficulty] = useState("Medium");
   const [questions, setQuestions] = useState("10");
+  const [questionTimeLimitSeconds, setQuestionTimeLimitSeconds] = useState(
+    DEFAULT_QUESTION_TIME_SECONDS
+  );
 
   const [answerMode, setAnswerMode] = useState("text");
   const [questionSource, setQuestionSource] = useState("standard");
@@ -130,13 +147,20 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
   };
 
   const numericQuestions = Math.min(Math.max(Number(questions) || 10, 1), 20);
-  const estMinutes = Math.max(2, Math.round(numericQuestions * 1.5));
+  const clampedTimeLimit = clampQuestionTimeLimit(questionTimeLimitSeconds);
+  const maxDurationSeconds = numericQuestions * clampedTimeLimit;
 
   const handleQuestionCountInput = (val) => {
     const parsed = Number(val);
     if (Number.isNaN(parsed)) return;
     const clamped = Math.min(Math.max(Math.round(parsed), 1), 20);
     setQuestions(String(clamped));
+  };
+
+  const handleTimeLimitInput = (val) => {
+    const parsed = Number(val);
+    if (Number.isNaN(parsed)) return;
+    setQuestionTimeLimitSeconds(clampQuestionTimeLimit(parsed));
   };
 
   const handleResumeSelect = (e) => {
@@ -252,6 +276,7 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
           type,
           difficulty,
           interviewMode: answerMode,
+          questionTimeLimitSeconds: clampedTimeLimit,
           questions: String(data.questions?.length || numericQuestions),
           questionList: data.questions || [],
           source: "resume",
@@ -265,6 +290,7 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
         difficulty,
         questions: String(numericQuestions),
         interviewMode: answerMode,
+        questionTimeLimitSeconds: clampedTimeLimit,
       });
 
       onStart({
@@ -273,9 +299,12 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
           type,
           difficulty,
           interviewMode: answerMode,
+          questionTimeLimitSeconds: clampedTimeLimit,
           questions: String(numericQuestions),
         }),
         interviewMode: answerMode,
+        questionTimeLimitSeconds:
+          data.config?.questionTimeLimitSeconds || clampedTimeLimit,
         questionList: data.questionList || [],
         source: "standard",
       });
@@ -505,6 +534,65 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
                   onChange={(e) => handleQuestionCountInput(e.target.value)}
                   className="question-number-input"
                 />
+              </div>
+
+              <div className="time-limit-section">
+                <div className="time-limit-head">
+                  <span>
+                    <Clock size={14} />
+                    Time Limit Per Question
+                  </span>
+                  <strong>{formatCountdown(clampedTimeLimit)} / question</strong>
+                </div>
+
+                <div className="question-cards-grid">
+                  {TIME_LIMIT_PRESETS.map((preset) => {
+                    const isSelected = clampedTimeLimit === preset.seconds;
+                    return (
+                      <button
+                        type="button"
+                        key={preset.seconds}
+                        disabled={loading}
+                        className={`question-card ${
+                          isSelected ? "selected" : ""
+                        }`}
+                        onClick={() =>
+                          setQuestionTimeLimitSeconds(preset.seconds)
+                        }
+                      >
+                        <strong>{preset.label}</strong>
+                        <span>{preset.desc}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="question-custom-row">
+                  <label htmlFor="custom-time-limit">
+                    Custom seconds ({MIN_QUESTION_TIME_SECONDS}–
+                    {MAX_QUESTION_TIME_SECONDS}s):
+                  </label>
+                  <input
+                    id="custom-time-limit"
+                    type="range"
+                    min={MIN_QUESTION_TIME_SECONDS}
+                    max={MAX_QUESTION_TIME_SECONDS}
+                    step="15"
+                    disabled={loading}
+                    value={clampedTimeLimit}
+                    onChange={(e) => handleTimeLimitInput(e.target.value)}
+                  />
+                  <input
+                    type="number"
+                    min={MIN_QUESTION_TIME_SECONDS}
+                    max={MAX_QUESTION_TIME_SECONDS}
+                    aria-label="Custom time limit in seconds"
+                    disabled={loading}
+                    value={clampedTimeLimit}
+                    onChange={(e) => handleTimeLimitInput(e.target.value)}
+                    className="question-number-input"
+                  />
+                </div>
               </div>
             </div>
 
@@ -768,8 +856,12 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
                 </strong>
               </div>
               <div className="summary-row">
-                <span>Estimated Time</span>
-                <strong>~{estMinutes} min</strong>
+                <span>Time Per Question</span>
+                <strong>{formatDurationLabel(clampedTimeLimit)}</strong>
+              </div>
+              <div className="summary-row">
+                <span>Max Duration</span>
+                <strong>{formatDurationLabel(maxDurationSeconds)}</strong>
               </div>
             </div>
 

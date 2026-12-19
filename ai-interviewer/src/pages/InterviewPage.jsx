@@ -21,6 +21,8 @@ import {
   VolumeX,
   Keyboard,
   Trash2,
+  Timer,
+  AlertTriangle,
 } from "lucide-react";
 
 import { saveInterviewHistory } from "../utils/interviewHistory";
@@ -33,6 +35,13 @@ import {
   speakText,
   stopSpeaking,
 } from "../utils/speech";
+import {
+  DEFAULT_QUESTION_TIME_SECONDS,
+  WARNING_THRESHOLD_SECONDS,
+  formatCountdown,
+  formatDurationLabel,
+  getTimerPhase,
+} from "../utils/timer";
 import "./InterviewPage.css";
 
 const fallbackTechnicalQuestions = [
@@ -208,6 +217,11 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   const selectedCount = Number(
     details?.questionCount || details?.questions || 5
   );
+  const parsedTimeLimit = Number(details?.questionTimeLimitSeconds);
+  const questionTimeLimit =
+    Number.isFinite(parsedTimeLimit) && parsedTimeLimit > 0
+      ? Math.round(parsedTimeLimit)
+      : DEFAULT_QUESTION_TIME_SECONDS;
 
   const backendList = useMemo(
     () =>
@@ -231,6 +245,14 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
 
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [answers, setAnswers] = useState(Array(totalQuestions).fill(""));
+  const [timeRemainingByQuestion, setTimeRemainingByQuestion] = useState(() =>
+    Array(totalQuestions).fill(questionTimeLimit)
+  );
+  const [timeTakenByQuestion, setTimeTakenByQuestion] = useState(() =>
+    Array(totalQuestions).fill(0)
+  );
+  const [isPaused, setIsPaused] = useState(false);
+  const [autoAdvanceNotice, setAutoAdvanceNotice] = useState("");
   const [interviewMode, setInterviewMode] = useState(
     details?.interviewMode === "voice" ? "voice" : "text"
   );
@@ -261,6 +283,10 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   const interimRef = useRef("");
   const questionsRef = useRef(questions);
   const voiceLangRef = useRef(voiceLang);
+  const timeTakenRef = useRef(Array(totalQuestions).fill(0));
+  const submittingRef = useRef(false);
+  const expiredQuestionRef = useRef(-1);
+  const autoAdvanceFnRef = useRef(null);
 
   useEffect(() => {
     activeQuestionRef.current = currentQuestion;
@@ -642,91 +668,215 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
       ? savedInterview.responses
       : localResults;
   const aiFeedback = savedInterview?.aiFeedback || null;
+  const computedTotalDuration = timeTakenByQuestion.reduce(
+    (sum, sec) => sum + (Number(sec) || 0),
+    0
+  );
+  const finalTotalDuration =
+    savedInterview?.totalDurationSeconds !== undefined
+      ? savedInterview.totalDurationSeconds
+      : computedTotalDuration;
+
+  const currentTimeRemaining =
+    timeRemainingByQuestion[currentQuestion] ?? questionTimeLimit;
+  const currentTimeTaken = timeTakenByQuestion[currentQuestion] ?? 0;
+  const timerPhase = getTimerPhase(currentTimeRemaining, { isPaused });
 
   const handleAnswerChange = (e) => {
+    if (isPaused) return;
     if (validationError) setValidationError("");
     const updatedAnswers = [...answers];
     updatedAnswers[currentQuestion] = e.target.value;
     setAnswers(updatedAnswers);
   };
 
-  const handleNext = async () => {
-    const pendingVoice = interimRef.current.trim();
-    if (isListening || micState === "paused" || pendingVoice) {
-      stopListening({ commitInterim: true, targetState: "idle" });
-    } else if (micState === "error") {
-      setMicState("idle");
-      setVoiceError("");
-    }
-    handleStopSpeaking();
-
-    const effectiveAnswers = answers.map((ans, idx) => {
-      if (idx !== currentQuestion || !pendingVoice) return ans;
-      const existing = String(ans || "").trim();
-      return existing ? `${existing} ${pendingVoice}` : pendingVoice;
-    });
-    const effectiveCurrentAnswer = effectiveAnswers[currentQuestion] || "";
-
-    if (!effectiveCurrentAnswer.trim()) {
-      setValidationError(
-        interviewMode === "voice"
-          ? "Please speak or type your answer before continuing."
-          : "Please write your answer before continuing."
-      );
-      return;
-    }
-
-    setValidationError("");
-
-    if (currentQuestion < totalQuestions - 1) {
-      setCurrentQuestion((prev) => prev + 1);
-      return;
-    }
-
-    const finalLocalResults = effectiveAnswers.map((answer, index) => ({
-      question: getQuestionText(questions[index]),
-      answer,
-      ...evaluateAnswer(answer),
-    }));
-    const finalLocalTotal = finalLocalResults.reduce(
-      (sum, result) => sum + result.score,
-      0
-    );
-    const finalLocalAvg = Math.round(finalLocalTotal / totalQuestions);
-
-    setSaving(true);
-    setSaveError("");
-    try {
-      const saved = await saveInterviewHistory({
-        role,
-        type,
-        difficulty,
-        interviewMode,
-        totalQuestions,
-        score: finalLocalAvg,
-        performance: getPerformanceLabel(finalLocalAvg),
-        responses: finalLocalResults,
-      });
-      setSavedInterview(saved);
-      setFinished(true);
-    } catch (err) {
-      if (err.status === 401 && onAuthExpired) {
-        onAuthExpired();
-        return;
+  const handleTogglePause = () => {
+    if (finished || saving || submittingRef.current) return;
+    setIsPaused((prev) => {
+      const nextPaused = !prev;
+      if (nextPaused) {
+        if (isListening) {
+          stopListening({ commitInterim: true, targetState: "paused" });
+        }
+        handleStopSpeaking();
       }
-      setSaveError(
-        err.message || "Failed to save your interview results. Please try again."
-      );
-    } finally {
-      setSaving(false);
-    }
+      return nextPaused;
+    });
   };
 
+  const handleAdvanceOrSubmit = useCallback(
+    async ({ autoTriggered = false } = {}) => {
+      if (finished || saving || submittingRef.current) return;
+      if (!autoTriggered && isPaused) return;
+
+      const pendingVoice = interimRef.current.trim();
+      if (isListening || micState === "paused" || pendingVoice) {
+        stopListening({ commitInterim: true, targetState: "idle" });
+      } else if (micState === "error") {
+        setMicState("idle");
+        setVoiceError("");
+      }
+      handleStopSpeaking();
+
+      const qIndex = activeQuestionRef.current;
+      const effectiveAnswers = answers.map((ans, idx) => {
+        if (idx !== qIndex || !pendingVoice) return ans;
+        const existing = String(ans || "").trim();
+        return existing ? `${existing} ${pendingVoice}` : pendingVoice;
+      });
+      const effectiveCurrentAnswer = effectiveAnswers[qIndex] || "";
+
+      if (!autoTriggered && !effectiveCurrentAnswer.trim()) {
+        setValidationError(
+          interviewMode === "voice"
+            ? "Please speak or type your answer before continuing."
+            : "Please write your answer before continuing."
+        );
+        return;
+      }
+
+      setValidationError("");
+
+      if (qIndex < totalQuestions - 1) {
+        setAutoAdvanceNotice(
+          autoTriggered
+            ? `Time expired on Question ${qIndex + 1}. Moved to Question ${
+                qIndex + 2
+              }.`
+            : ""
+        );
+        setCurrentQuestion(qIndex + 1);
+        return;
+      }
+
+      // Lock synchronously to prevent duplicate submissions from rapid clicks or expiry ticks
+      submittingRef.current = true;
+      setAutoAdvanceNotice("");
+
+      const capturedDurations = timeTakenRef.current;
+      const finalLocalResults = effectiveAnswers.map((answer, index) => ({
+        question: getQuestionText(questionsRef.current[index]),
+        answer,
+        timeTakenSeconds: Number(capturedDurations[index]) || 0,
+        ...evaluateAnswer(answer),
+      }));
+      const finalLocalTotal = finalLocalResults.reduce(
+        (sum, result) => sum + result.score,
+        0
+      );
+      const finalLocalAvg = Math.round(finalLocalTotal / totalQuestions);
+      const totalDurationSeconds = finalLocalResults.reduce(
+        (sum, item) => sum + (item.timeTakenSeconds || 0),
+        0
+      );
+
+      setSaving(true);
+      setSaveError("");
+      try {
+        const saved = await saveInterviewHistory({
+          role,
+          type,
+          difficulty,
+          interviewMode,
+          questionTimeLimitSeconds: questionTimeLimit,
+          totalDurationSeconds,
+          totalQuestions,
+          score: finalLocalAvg,
+          performance: getPerformanceLabel(finalLocalAvg),
+          responses: finalLocalResults,
+        });
+        setSavedInterview(saved);
+        setFinished(true);
+      } catch (err) {
+        submittingRef.current = false;
+        if (err.status === 401 && onAuthExpired) {
+          onAuthExpired();
+          return;
+        }
+        setSaveError(
+          err.message ||
+            "Failed to save your interview results. Please try again."
+        );
+      } finally {
+        setSaving(false);
+      }
+    },
+    [
+      answers,
+      difficulty,
+      finished,
+      handleStopSpeaking,
+      interviewMode,
+      isListening,
+      isPaused,
+      micState,
+      onAuthExpired,
+      questionTimeLimit,
+      role,
+      saving,
+      stopListening,
+      totalQuestions,
+      type,
+    ]
+  );
+
+  useEffect(() => {
+    autoAdvanceFnRef.current = () => {
+      handleAdvanceOrSubmit({ autoTriggered: true });
+    };
+  }, [handleAdvanceOrSubmit]);
+
+  // Reset expired lock on question change
+  useEffect(() => {
+    expiredQuestionRef.current = -1;
+  }, [currentQuestion]);
+
+  // Per-question 1s countdown & elapsed tracker; pauses cleanly when isPaused/saving/finished
+  useEffect(() => {
+    if (finished || isPaused || saving) {
+      return undefined;
+    }
+
+    const interval = setInterval(() => {
+      if (submittingRef.current) return;
+      const idx = activeQuestionRef.current;
+
+      setTimeTakenByQuestion((prev) => {
+        const next = [...prev];
+        next[idx] = (Number(next[idx]) || 0) + 1;
+        timeTakenRef.current = next;
+        return next;
+      });
+
+      setTimeRemainingByQuestion((prev) => {
+        const curr = prev[idx] ?? questionTimeLimit;
+        if (curr <= 0) return prev;
+        const nextVal = Math.max(0, curr - 1);
+        const next = [...prev];
+        next[idx] = nextVal;
+
+        if (nextVal === 0 && expiredQuestionRef.current !== idx) {
+          expiredQuestionRef.current = idx;
+          setTimeout(() => {
+            autoAdvanceFnRef.current?.();
+          }, 0);
+        }
+        return next;
+      });
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [finished, isPaused, questionTimeLimit, saving]);
+
+  const handleNext = () => handleAdvanceOrSubmit({ autoTriggered: false });
+
   const handlePrevious = () => {
+    if (isPaused || saving || submittingRef.current) return;
     stopListening({ commitInterim: true, targetState: "idle" });
     handleStopSpeaking();
     setVoiceError("");
     setValidationError("");
+    setAutoAdvanceNotice("");
     if (currentQuestion > 0) {
       setCurrentQuestion((prev) => prev - 1);
     }
@@ -735,7 +885,15 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   const handleRestart = () => {
     stopListening({ commitInterim: false, targetState: "idle" });
     handleStopSpeaking();
+    submittingRef.current = false;
+    expiredQuestionRef.current = -1;
+    const freshTaken = Array(totalQuestions).fill(0);
+    timeTakenRef.current = freshTaken;
     setAnswers(Array(totalQuestions).fill(""));
+    setTimeRemainingByQuestion(Array(totalQuestions).fill(questionTimeLimit));
+    setTimeTakenByQuestion(freshTaken);
+    setIsPaused(false);
+    setAutoAdvanceNotice("");
     setCurrentQuestion(0);
     setSaveError("");
     setValidationError("");
@@ -823,6 +981,15 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                 <p>Performance</p>
               </div>
             </div>
+
+            <div className="result-stat">
+              <Clock size={23} />
+
+              <div>
+                <h3>{formatDurationLabel(finalTotalDuration)}</h3>
+                <p>Total Duration</p>
+              </div>
+            </div>
           </div>
 
           {aiFeedback && (
@@ -889,7 +1056,15 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
             {displayResults.map((result, index) => (
               <div className="answer-result-card" key={index}>
                 <div className="answer-result-top">
-                  <span>Question {index + 1}</span>
+                  <span>
+                    Question {index + 1}
+                    {Number(result.timeTakenSeconds) > 0 && (
+                      <span className="answer-time-tag">
+                        <Clock size={12} />
+                        {formatDurationLabel(result.timeTakenSeconds)}
+                      </span>
+                    )}
+                  </span>
 
                   <span className="answer-score">{result.score}/100</span>
                 </div>
@@ -1036,56 +1211,112 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
         </div>
 
         <div className="interview-mode-bar" role="group" aria-label="Answer mode">
-          <div className="mode-switch-pills">
-            <button
-              type="button"
-              className={`mode-pill-btn ${interviewMode === "text" ? "active" : ""}`}
-              disabled={saving}
-              onClick={() => handleModeSwitch("text")}
-            >
-              <Keyboard size={15} />
-              <span>Text Mode</span>
-            </button>
-
-            <button
-              type="button"
-              className={`mode-pill-btn ${interviewMode === "voice" ? "active" : ""}`}
-              disabled={saving}
-              onClick={() => handleModeSwitch("voice")}
-            >
-              <Mic size={15} />
-              <span>Voice Mode</span>
-            </button>
-          </div>
-
-          <div className="voice-tts-controls">
-            <button
-              type="button"
-              className={`voice-speak-btn ${isSpeaking ? "speaking" : ""}`}
-              disabled={!ttsSupported || saving}
-              onClick={() =>
-                isSpeaking ? handleStopSpeaking() : handleSpeakQuestion()
-              }
-            >
-              {isSpeaking ? <VolumeX size={15} /> : <Volume2 size={15} />}
-              <span>
-                {isSpeaking ? "Stop Voice" : "Read Question Aloud"}
-              </span>
-            </button>
-
-            {interviewMode === "voice" && ttsSupported && (
+            <div className="mode-switch-pills">
               <button
                 type="button"
-                className={`voice-autospeak-btn ${autoSpeak ? "on" : ""}`}
-                disabled={saving}
-                onClick={() => setAutoSpeak((prev) => !prev)}
-                aria-pressed={autoSpeak}
+                className={`mode-pill-btn ${interviewMode === "text" ? "active" : ""}`}
+                disabled={saving || isPaused}
+                onClick={() => handleModeSwitch("text")}
               >
-                <span>Auto-Read: {autoSpeak ? "On" : "Off"}</span>
+                <Keyboard size={15} />
+                <span>Text Mode</span>
               </button>
-            )}
+
+              <button
+                type="button"
+                className={`mode-pill-btn ${interviewMode === "voice" ? "active" : ""}`}
+                disabled={saving || isPaused}
+                onClick={() => handleModeSwitch("voice")}
+              >
+                <Mic size={15} />
+                <span>Voice Mode</span>
+              </button>
+            </div>
+
+            <div className="voice-tts-controls">
+              <div
+                className={`question-timer-pill phase-${timerPhase}`}
+                role="timer"
+                aria-live="off"
+              >
+                <Timer size={15} />
+                <span>{formatCountdown(currentTimeRemaining)}</span>
+                <small>
+                  {isPaused
+                    ? "Paused"
+                    : timerPhase === "warning"
+                    ? "Hurry"
+                    : "Left"}
+                </small>
+              </div>
+
+              <button
+                type="button"
+                className={`timer-pause-btn ${isPaused ? "paused" : ""}`}
+                disabled={saving}
+                onClick={handleTogglePause}
+              >
+                {isPaused ? <Play size={15} /> : <Pause size={15} />}
+                <span>{isPaused ? "Resume Timer" : "Pause"}</span>
+              </button>
+
+              <button
+                type="button"
+                className={`voice-speak-btn ${isSpeaking ? "speaking" : ""}`}
+                disabled={!ttsSupported || saving || isPaused}
+                onClick={() =>
+                  isSpeaking ? handleStopSpeaking() : handleSpeakQuestion()
+                }
+              >
+                {isSpeaking ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                <span>
+                  {isSpeaking ? "Stop Voice" : "Read Question Aloud"}
+                </span>
+              </button>
+
+              {interviewMode === "voice" && ttsSupported && (
+                <button
+                  type="button"
+                  className={`voice-autospeak-btn ${autoSpeak ? "on" : ""}`}
+                  disabled={saving || isPaused}
+                  onClick={() => setAutoSpeak((prev) => !prev)}
+                  aria-pressed={autoSpeak}
+                >
+                  <span>Auto-Read: {autoSpeak ? "On" : "Off"}</span>
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+
+          {timerPhase === "warning" && !isPaused && (
+            <div className="timer-warning-banner" role="status">
+              <AlertTriangle size={16} />
+              <span>
+                Only <strong>{currentTimeRemaining}s</strong> remaining on this
+                question (warning threshold: {WARNING_THRESHOLD_SECONDS}s). Your
+                answer will auto-submit when the timer reaches 00:00.
+              </span>
+            </div>
+          )}
+
+          {isPaused && (
+            <div className="timer-paused-banner" role="status">
+              <Pause size={16} />
+              <span>
+                Interview paused at{" "}
+                <strong>{formatCountdown(currentTimeRemaining)}</strong>{" "}
+                remaining. Click <strong>Resume Timer</strong> to continue
+                answering.
+              </span>
+            </div>
+          )}
+
+          {autoAdvanceNotice && (
+            <div className="ai-notice-banner" role="status">
+              <Clock size={16} />
+              <span>{autoAdvanceNotice}</span>
+            </div>
+          )}
 
         <div className="question-progress-section">
           <div className="question-progress-text">
@@ -1159,7 +1390,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                   <button
                     type="button"
                     className="voice-mic-btn start"
-                    disabled={saving || !sttSupported}
+                    disabled={saving || isPaused || !sttSupported}
                     onClick={handleStartListening}
                   >
                     {micState === "paused" ? <Play size={16} /> : <Mic size={17} />}
@@ -1259,7 +1490,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                   ? "Your spoken answer will appear here in real time. You can also review or edit any words before submitting..."
                   : "Type your answer here..."
               }
-              disabled={saving}
+              disabled={saving || isPaused}
               rows={8}
             />
 
@@ -1273,15 +1504,8 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
 
               <span>
                 <Clock size={15} />
-                {interviewMode === "voice"
-                  ? micState === "listening"
-                    ? "Recording active"
-                    : micState === "paused"
-                    ? "Recording paused"
-                    : micState === "error"
-                    ? "Microphone error — type or retry"
-                    : "Review transcript before submitting"
-                  : "Take your time"}
+                Elapsed: {formatDurationLabel(currentTimeTaken)} • Total:{" "}
+                {formatDurationLabel(computedTotalDuration)}
               </span>
             </div>
           </div>
@@ -1298,7 +1522,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
               type="button"
               className="previous-btn"
               onClick={handlePrevious}
-              disabled={currentQuestion === 0 || saving}
+              disabled={currentQuestion === 0 || saving || isPaused}
             >
               <ArrowLeft size={18} />
               Previous
@@ -1307,7 +1531,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
             <button
               type="button"
               className="next-btn"
-              disabled={saving}
+              disabled={saving || isPaused}
               onClick={handleNext}
             >
               {saving

@@ -18,6 +18,10 @@ router.post("/setup", protect, async (req, res) => {
     const difficulty = String(req.body?.difficulty || "Medium").trim();
     const interviewMode =
       req.body?.interviewMode === "voice" ? "voice" : "text";
+    const parsedTimeLimit = Number(req.body?.questionTimeLimitSeconds);
+    const questionTimeLimitSeconds = Number.isFinite(parsedTimeLimit)
+      ? Math.min(Math.max(Math.round(parsedTimeLimit), 30), 600)
+      : 120;
 
     const totalQuestions = Math.min(
       Math.max(Number(req.body?.questions || req.body?.totalQuestions || 10), 1),
@@ -37,6 +41,7 @@ router.post("/setup", protect, async (req, res) => {
         type,
         difficulty,
         interviewMode,
+        questionTimeLimitSeconds,
         questions: String(questionList.length),
         totalQuestions: questionList.length,
       },
@@ -57,6 +62,8 @@ router.post("/", protect, async (req, res) => {
       type,
       difficulty,
       interviewMode,
+      questionTimeLimitSeconds,
+      totalDurationSeconds,
       totalQuestions,
       score,
       performance,
@@ -71,6 +78,9 @@ router.post("/", protect, async (req, res) => {
     }
 
     const normalizedMode = interviewMode === "voice" ? "voice" : "text";
+    const normalizedTimeLimit = Number.isFinite(Number(questionTimeLimitSeconds))
+      ? Math.max(Math.round(Number(questionTimeLimitSeconds)), 0)
+      : 120;
 
     const numericScore = Math.min(
       Math.max(Number(score) || 0, 0),
@@ -101,8 +111,19 @@ router.post("/", protect, async (req, res) => {
             ? item.improvements
             : [],
           improvedAnswer: String(item.improvedAnswer || ""),
+          timeTakenSeconds: Number.isFinite(Number(item.timeTakenSeconds))
+            ? Math.max(Math.round(Number(item.timeTakenSeconds)), 0)
+            : 0,
         }))
       : [];
+
+    const summedDuration = safeResponses.reduce(
+      (sum, item) => sum + (item.timeTakenSeconds || 0),
+      0
+    );
+    const normalizedTotalDuration = Number.isFinite(Number(totalDurationSeconds))
+      ? Math.max(Math.round(Number(totalDurationSeconds)), summedDuration)
+      : summedDuration;
 
     // First save interview so the user's attempt is not lost
     const interview = await Interview.create({
@@ -111,6 +132,8 @@ router.post("/", protect, async (req, res) => {
       type: String(type).trim(),
       difficulty: String(difficulty).trim(),
       interviewMode: normalizedMode,
+      questionTimeLimitSeconds: normalizedTimeLimit,
+      totalDurationSeconds: normalizedTotalDuration,
       totalQuestions: numericCount,
       score: numericScore,
       performance:
@@ -147,7 +170,10 @@ router.post("/", protect, async (req, res) => {
           ? "Average"
           : "Keep Practicing";
 
-      interview.responses = aiResult.responses;
+      interview.responses = aiResult.responses.map((item, idx) => ({
+        ...item,
+        timeTakenSeconds: safeResponses[idx]?.timeTakenSeconds || 0,
+      }));
 
       interview.aiFeedback = {
         overallScore: aiResult.overallScore,
@@ -168,6 +194,8 @@ router.post("/", protect, async (req, res) => {
           type: interview.type,
           difficulty: interview.difficulty,
           interviewMode: interview.interviewMode || "text",
+          questionTimeLimitSeconds: interview.questionTimeLimitSeconds ?? 120,
+          totalDurationSeconds: interview.totalDurationSeconds ?? 0,
           totalQuestions: interview.totalQuestions,
           score: interview.score,
           performance: interview.performance,
@@ -190,6 +218,8 @@ router.post("/", protect, async (req, res) => {
           type: interview.type,
           difficulty: interview.difficulty,
           interviewMode: interview.interviewMode || "text",
+          questionTimeLimitSeconds: interview.questionTimeLimitSeconds ?? 120,
+          totalDurationSeconds: interview.totalDurationSeconds ?? 0,
           totalQuestions: interview.totalQuestions,
           score: interview.score,
           performance: interview.performance,
@@ -240,6 +270,8 @@ router.get("/dashboard", protect, async (req, res) => {
       type: item.type,
       difficulty: item.difficulty,
       interviewMode: item.interviewMode || "text",
+      questionTimeLimitSeconds: item.questionTimeLimitSeconds ?? 120,
+      totalDurationSeconds: item.totalDurationSeconds ?? 0,
       totalQuestions: item.totalQuestions,
       score: item.score,
       performance: item.performance,
@@ -288,6 +320,8 @@ router.get("/", protect, async (req, res) => {
         type: item.type,
         difficulty: item.difficulty,
         interviewMode: item.interviewMode || "text",
+        questionTimeLimitSeconds: item.questionTimeLimitSeconds ?? 120,
+        totalDurationSeconds: item.totalDurationSeconds ?? 0,
         totalQuestions: item.totalQuestions,
         score: item.score,
         performance: item.performance,
@@ -326,6 +360,8 @@ router.get("/:id", protect, async (req, res) => {
         type: interview.type,
         difficulty: interview.difficulty,
         interviewMode: interview.interviewMode || "text",
+        questionTimeLimitSeconds: interview.questionTimeLimitSeconds ?? 120,
+        totalDurationSeconds: interview.totalDurationSeconds ?? 0,
         totalQuestions: interview.totalQuestions,
         score: interview.score,
         performance: interview.performance,
