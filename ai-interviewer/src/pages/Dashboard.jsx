@@ -927,7 +927,11 @@ export default function Dashboard({
                         {item.type || "Technical"} •{" "}
                         {item.difficulty || "Medium"} •{" "}
                         {item.totalQuestions || 5} Qs
-                        {item.interviewMode === "voice" ? " • Voice" : ""}
+                        {item.interviewMode === "voice"
+                          ? " • Voice"
+                          : item.interviewMode === "coding"
+                          ? ` • Coding (${item.codingLanguage || "js"})`
+                          : ""}
                       </span>
                     </div>
                   </div>
@@ -1026,7 +1030,13 @@ export default function Dashboard({
                   <div className="dash-resp-card" key={idx}>
                     <div className="dash-resp-head">
                       <span>
-                        Question {idx + 1}
+                        {resp.questionTitle
+                          ? `Problem ${idx + 1}: ${resp.questionTitle}`
+                          : `Question ${idx + 1}`}
+                        {resp.language ? ` • ${resp.language}` : ""}
+                        {Number(resp.totalTests) > 0
+                          ? ` • ${resp.passedTests || 0}/${resp.totalTests} tests`
+                          : ""}
                         {Number(resp.timeTakenSeconds) > 0
                           ? ` • ${resp.timeTakenSeconds}s`
                           : ""}
@@ -1035,8 +1045,10 @@ export default function Dashboard({
                     </div>
                     <h4>{resp.question}</h4>
                     <p className="dash-resp-answer">
-                      <strong>Your Answer:</strong>{" "}
-                      {resp.answer || "No answer provided."}
+                      <strong>
+                        {resp.submittedCode ? "Submitted Code:" : "Your Answer:"}
+                      </strong>{" "}
+                      {resp.submittedCode || resp.answer || "No answer provided."}
                     </p>
                     {resp.feedback && (
                       <p className="dash-resp-feedback">

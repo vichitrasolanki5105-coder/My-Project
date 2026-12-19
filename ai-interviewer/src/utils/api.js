@@ -204,3 +204,46 @@ export function generateResumeQuestionsApi({
     auth: true,
   });
 }
+
+export function setupCodingInterviewApi({
+  role,
+  difficulty,
+  language,
+  questions,
+  questionTimeLimitSeconds = 300,
+  useResume = true,
+}) {
+  return apiRequest("/coding/setup", {
+    method: "POST",
+    body: {
+      role,
+      difficulty,
+      language,
+      questions,
+      questionTimeLimitSeconds,
+      useResume,
+    },
+    auth: true,
+  });
+}
+
+export function runCodingTestCasesApi({
+  questionId,
+  language,
+  code,
+  customInput,
+}) {
+  return apiRequest("/coding/run", {
+    method: "POST",
+    body: { questionId, language, code, customInput },
+    auth: true,
+  });
+}
+
+export function submitCodingSolutionApi({ questionId, language, code }) {
+  return apiRequest("/coding/submit", {
+    method: "POST",
+    body: { questionId, language, code },
+    auth: true,
+  });
+}

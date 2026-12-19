@@ -62,6 +62,9 @@ router.post("/", protect, async (req, res) => {
       type,
       difficulty,
       interviewMode,
+      codingLanguage,
+      resumeRef,
+      resumeFileName,
       questionTimeLimitSeconds,
       totalDurationSeconds,
       totalQuestions,
@@ -77,10 +80,17 @@ router.post("/", protect, async (req, res) => {
       });
     }
 
-    const normalizedMode = interviewMode === "voice" ? "voice" : "text";
+    const normalizedMode =
+      interviewMode === "voice"
+        ? "voice"
+        : interviewMode === "coding"
+        ? "coding"
+        : "text";
     const normalizedTimeLimit = Number.isFinite(Number(questionTimeLimitSeconds))
       ? Math.max(Math.round(Number(questionTimeLimitSeconds)), 0)
       : 120;
+    const validResumeRef =
+      resumeRef && mongoose.Types.ObjectId.isValid(resumeRef) ? resumeRef : null;
 
     const numericScore = Math.min(
       Math.max(Number(score) || 0, 0),
@@ -93,28 +103,45 @@ router.post("/", protect, async (req, res) => {
     );
 
     const safeResponses = Array.isArray(responses)
-      ? responses.map((item) => ({
-          question: String(item.question || ""),
-          answer: String(item.answer || ""),
-          score: Math.min(
-            Math.max(Number(item.score) || 0, 0),
-            100
-          ),
-          wordCount:
-            Number(item.wordCount) ||
-            String(item.answer || "").trim().split(/\s+/).filter(Boolean).length,
-          feedback: String(item.feedback || ""),
-          strengths: Array.isArray(item.strengths)
-            ? item.strengths
-            : [],
-          improvements: Array.isArray(item.improvements)
-            ? item.improvements
-            : [],
-          improvedAnswer: String(item.improvedAnswer || ""),
-          timeTakenSeconds: Number.isFinite(Number(item.timeTakenSeconds))
-            ? Math.max(Math.round(Number(item.timeTakenSeconds)), 0)
-            : 0,
-        }))
+      ? responses.map((item) => {
+          const submittedCode = String(item.submittedCode || "");
+          const answerText = String(item.answer || submittedCode || "");
+          return {
+            question: String(item.question || ""),
+            questionTitle: String(item.questionTitle || ""),
+            topic: String(item.topic || ""),
+            difficulty: String(item.difficulty || ""),
+            answer: answerText,
+            language: String(item.language || ""),
+            submittedCode,
+            executionStatus: String(item.executionStatus || ""),
+            compilationError: String(item.compilationError || ""),
+            passedTests: Number.isFinite(Number(item.passedTests))
+              ? Math.max(0, Math.round(Number(item.passedTests)))
+              : 0,
+            totalTests: Number.isFinite(Number(item.totalTests))
+              ? Math.max(0, Math.round(Number(item.totalTests)))
+              : 0,
+            testResults: Array.isArray(item.testResults)
+              ? item.testResults.slice(0, 20)
+              : [],
+            timeComplexity: String(item.timeComplexity || ""),
+            spaceComplexity: String(item.spaceComplexity || ""),
+            score: Math.min(Math.max(Number(item.score) || 0, 0), 100),
+            wordCount:
+              Number(item.wordCount) ||
+              answerText.trim().split(/\s+/).filter(Boolean).length,
+            feedback: String(item.feedback || ""),
+            strengths: Array.isArray(item.strengths) ? item.strengths : [],
+            improvements: Array.isArray(item.improvements)
+              ? item.improvements
+              : [],
+            improvedAnswer: String(item.improvedAnswer || ""),
+            timeTakenSeconds: Number.isFinite(Number(item.timeTakenSeconds))
+              ? Math.max(Math.round(Number(item.timeTakenSeconds)), 0)
+              : 0,
+          };
+        })
       : [];
 
     const summedDuration = safeResponses.reduce(
@@ -132,6 +159,9 @@ router.post("/", protect, async (req, res) => {
       type: String(type).trim(),
       difficulty: String(difficulty).trim(),
       interviewMode: normalizedMode,
+      codingLanguage: String(codingLanguage || "").trim(),
+      resumeRef: validResumeRef,
+      resumeFileName: String(resumeFileName || "").trim(),
       questionTimeLimitSeconds: normalizedTimeLimit,
       totalDurationSeconds: normalizedTotalDuration,
       totalQuestions: numericCount,
@@ -172,6 +202,20 @@ router.post("/", protect, async (req, res) => {
 
       interview.responses = aiResult.responses.map((item, idx) => ({
         ...item,
+        questionTitle: safeResponses[idx]?.questionTitle || "",
+        topic: safeResponses[idx]?.topic || "",
+        difficulty: safeResponses[idx]?.difficulty || "",
+        language: safeResponses[idx]?.language || "",
+        submittedCode: safeResponses[idx]?.submittedCode || "",
+        executionStatus: safeResponses[idx]?.executionStatus || "",
+        compilationError: safeResponses[idx]?.compilationError || "",
+        passedTests: safeResponses[idx]?.passedTests || 0,
+        totalTests: safeResponses[idx]?.totalTests || 0,
+        testResults: safeResponses[idx]?.testResults || [],
+        timeComplexity:
+          item.timeComplexity || safeResponses[idx]?.timeComplexity || "",
+        spaceComplexity:
+          item.spaceComplexity || safeResponses[idx]?.spaceComplexity || "",
         timeTakenSeconds: safeResponses[idx]?.timeTakenSeconds || 0,
       }));
 
@@ -194,6 +238,8 @@ router.post("/", protect, async (req, res) => {
           type: interview.type,
           difficulty: interview.difficulty,
           interviewMode: interview.interviewMode || "text",
+          codingLanguage: interview.codingLanguage || "",
+          resumeFileName: interview.resumeFileName || "",
           questionTimeLimitSeconds: interview.questionTimeLimitSeconds ?? 120,
           totalDurationSeconds: interview.totalDurationSeconds ?? 0,
           totalQuestions: interview.totalQuestions,
@@ -270,6 +316,8 @@ router.get("/dashboard", protect, async (req, res) => {
       type: item.type,
       difficulty: item.difficulty,
       interviewMode: item.interviewMode || "text",
+      codingLanguage: item.codingLanguage || "",
+      resumeFileName: item.resumeFileName || "",
       questionTimeLimitSeconds: item.questionTimeLimitSeconds ?? 120,
       totalDurationSeconds: item.totalDurationSeconds ?? 0,
       totalQuestions: item.totalQuestions,
@@ -320,6 +368,8 @@ router.get("/", protect, async (req, res) => {
         type: item.type,
         difficulty: item.difficulty,
         interviewMode: item.interviewMode || "text",
+        codingLanguage: item.codingLanguage || "",
+        resumeFileName: item.resumeFileName || "",
         questionTimeLimitSeconds: item.questionTimeLimitSeconds ?? 120,
         totalDurationSeconds: item.totalDurationSeconds ?? 0,
         totalQuestions: item.totalQuestions,
@@ -360,6 +410,8 @@ router.get("/:id", protect, async (req, res) => {
         type: interview.type,
         difficulty: interview.difficulty,
         interviewMode: interview.interviewMode || "text",
+        codingLanguage: interview.codingLanguage || "",
+        resumeFileName: interview.resumeFileName || "",
         questionTimeLimitSeconds: interview.questionTimeLimitSeconds ?? 120,
         totalDurationSeconds: interview.totalDurationSeconds ?? 0,
         totalQuestions: interview.totalQuestions,

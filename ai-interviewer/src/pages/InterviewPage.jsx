@@ -23,9 +23,23 @@ import {
   Trash2,
   Timer,
   AlertTriangle,
+  Terminal,
+  CheckCircle2,
+  XCircle,
+  Code2,
+  FileText,
 } from "lucide-react";
 
 import { saveInterviewHistory } from "../utils/interviewHistory";
+import {
+  runCodingTestCasesApi,
+  submitCodingSolutionApi,
+} from "../utils/api";
+import CodeEditor from "../components/CodeEditor";
+import {
+  getDefaultStarterCode,
+  normalizeCodeFormatting,
+} from "../utils/codeFormatting";
 import {
   isSpeechSynthesisSupported,
   isSpeechRecognitionSupported,
@@ -214,13 +228,18 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   const type = details?.type || "Technical";
   const difficulty = details?.difficulty || "Medium";
 
+  const isCodingInterview =
+    details?.type === "Coding" || details?.interviewMode === "coding";
+
   const selectedCount = Number(
-    details?.questionCount || details?.questions || 5
+    details?.questionCount || details?.questions || (isCodingInterview ? 3 : 5)
   );
   const parsedTimeLimit = Number(details?.questionTimeLimitSeconds);
   const questionTimeLimit =
     Number.isFinite(parsedTimeLimit) && parsedTimeLimit > 0
       ? Math.round(parsedTimeLimit)
+      : isCodingInterview
+      ? 300
       : DEFAULT_QUESTION_TIME_SECONDS;
 
   const backendList = useMemo(
@@ -243,8 +262,35 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     [backendList, totalQuestions]
   );
 
+  const getFormattedStarter = (questionObj, lang) => {
+    const raw =
+      questionObj && typeof questionObj === "object"
+        ? questionObj.starterCode?.[lang]
+        : "";
+    return normalizeCodeFormatting(raw || getDefaultStarterCode(lang), lang);
+  };
+
   const [currentQuestion, setCurrentQuestion] = useState(0);
-  const [answers, setAnswers] = useState(Array(totalQuestions).fill(""));
+  const [answers, setAnswers] = useState(() => {
+    if (isCodingInterview) {
+      const lang = details?.codingLanguage || "javascript";
+      return questions.map((q) => getFormattedStarter(q, lang));
+    }
+    return Array(totalQuestions).fill("");
+  });
+  const [codingLanguage, setCodingLanguage] = useState(
+    details?.codingLanguage || "javascript"
+  );
+  const [codingLanguageByQuestion, setCodingLanguageByQuestion] = useState(() =>
+    Array(totalQuestions).fill(details?.codingLanguage || "javascript")
+  );
+  const [codingSubmissions, setCodingSubmissions] = useState(() =>
+    Array(totalQuestions).fill(null)
+  );
+  const [customStdin, setCustomStdin] = useState("");
+  const [codingRunning, setCodingRunning] = useState(false);
+  const [codingError, setCodingError] = useState("");
+
   const [timeRemainingByQuestion, setTimeRemainingByQuestion] = useState(() =>
     Array(totalQuestions).fill(questionTimeLimit)
   );
@@ -254,7 +300,11 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   const [isPaused, setIsPaused] = useState(false);
   const [autoAdvanceNotice, setAutoAdvanceNotice] = useState("");
   const [interviewMode, setInterviewMode] = useState(
-    details?.interviewMode === "voice" ? "voice" : "text"
+    isCodingInterview
+      ? "coding"
+      : details?.interviewMode === "voice"
+      ? "voice"
+      : "text"
   );
   const [autoSpeak, setAutoSpeak] = useState(
     details?.interviewMode === "voice"
@@ -754,12 +804,50 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
       setAutoAdvanceNotice("");
 
       const capturedDurations = timeTakenRef.current;
-      const finalLocalResults = effectiveAnswers.map((answer, index) => ({
-        question: getQuestionText(questionsRef.current[index]),
-        answer,
-        timeTakenSeconds: Number(capturedDurations[index]) || 0,
-        ...evaluateAnswer(answer),
-      }));
+      const finalLocalResults = isCodingInterview
+        ? effectiveAnswers.map((code, index) => {
+            const qObj = questionsRef.current[index] || {};
+            const sub = codingSubmissions[index];
+            const qLang = codingLanguageByQuestion[index] || codingLanguage;
+            const passedTests = Number(sub?.passedCount) || 0;
+            const totalTests =
+              Number(sub?.totalCount) || Number(qObj.totalTestCasesCount) || 0;
+            const testScore = Number.isFinite(Number(sub?.score))
+              ? Number(sub.score)
+              : 0;
+
+            return {
+              question: getQuestionText(qObj),
+              questionTitle: qObj.title || `Coding Problem ${index + 1}`,
+              topic: qObj.topic || "",
+              difficulty: qObj.difficulty || difficulty,
+              answer: code,
+              submittedCode: code,
+              language: qLang,
+              executionStatus: sub?.executionStatus || "Not Submitted",
+              compilationError: sub?.compilationError || "",
+              passedTests,
+              totalTests,
+              testResults: Array.isArray(sub?.results) ? sub.results : [],
+              timeTakenSeconds: Number(capturedDurations[index]) || 0,
+              score: testScore,
+              wordCount: String(code || "").trim().split(/\s+/).filter(Boolean).length,
+              feedback:
+                sub?.compilationError
+                  ? "Submission failed to compile."
+                  : totalTests > 0
+                  ? `Passed ${passedTests}/${totalTests} test cases (${sub?.executionStatus || "Evaluated"}).`
+                  : "Submitted for AI evaluation.",
+              strengths: [],
+              improvements: [],
+            };
+          })
+        : effectiveAnswers.map((answer, index) => ({
+            question: getQuestionText(questionsRef.current[index]),
+            answer,
+            timeTakenSeconds: Number(capturedDurations[index]) || 0,
+            ...evaluateAnswer(answer),
+          }));
       const finalLocalTotal = finalLocalResults.reduce(
         (sum, result) => sum + result.score,
         0
@@ -777,7 +865,10 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
           role,
           type,
           difficulty,
-          interviewMode,
+          interviewMode: isCodingInterview ? "coding" : interviewMode,
+          codingLanguage: isCodingInterview ? codingLanguage : "",
+          resumeRef: details?.resumePersonalization?.resumeId || null,
+          resumeFileName: details?.resumePersonalization?.resumeFileName || "",
           questionTimeLimitSeconds: questionTimeLimit,
           totalDurationSeconds,
           totalQuestions,
@@ -803,10 +894,16 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     },
     [
       answers,
+      codingLanguage,
+      codingLanguageByQuestion,
+      codingSubmissions,
+      details?.resumePersonalization?.resumeFileName,
+      details?.resumePersonalization?.resumeId,
       difficulty,
       finished,
       handleStopSpeaking,
       interviewMode,
+      isCodingInterview,
       isListening,
       isPaused,
       micState,
@@ -889,7 +986,17 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     expiredQuestionRef.current = -1;
     const freshTaken = Array(totalQuestions).fill(0);
     timeTakenRef.current = freshTaken;
-    setAnswers(Array(totalQuestions).fill(""));
+    if (isCodingInterview) {
+      const defaultLang = details?.codingLanguage || "javascript";
+      setCodingLanguage(defaultLang);
+      setCodingLanguageByQuestion(Array(totalQuestions).fill(defaultLang));
+      setCodingSubmissions(Array(totalQuestions).fill(null));
+      setAnswers(questions.map((q) => getFormattedStarter(q, defaultLang)));
+      setCodingError("");
+      setCustomStdin("");
+    } else {
+      setAnswers(Array(totalQuestions).fill(""));
+    }
     setTimeRemainingByQuestion(Array(totalQuestions).fill(questionTimeLimit));
     setTimeTakenByQuestion(freshTaken);
     setIsPaused(false);
@@ -900,6 +1007,119 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     setVoiceError("");
     setSavedInterview(null);
     setFinished(false);
+  };
+
+  const currentQuestionObj = questions[currentQuestion];
+  const activeCodingLang = isCodingInterview
+    ? codingLanguageByQuestion[currentQuestion] || codingLanguage
+    : "";
+  const activeCodingSubmission = isCodingInterview
+    ? codingSubmissions[currentQuestion]
+    : null;
+
+  const handleCodingLanguageSwitch = (nextLang) => {
+    if (!isCodingInterview || isPaused || saving || codingRunning) return;
+    setCodingLanguage(nextLang);
+    setCodingLanguageByQuestion((prev) => {
+      const next = [...prev];
+      next[currentQuestion] = nextLang;
+      return next;
+    });
+    const starter = getFormattedStarter(currentQuestionObj, nextLang);
+    setAnswers((prev) => {
+      const next = [...prev];
+      next[currentQuestion] = starter;
+      return next;
+    });
+    setCodingError("");
+  };
+
+  const handleCodeChange = (newCode) => {
+    if (isPaused || saving) return;
+    if (validationError) setValidationError("");
+    if (codingError) setCodingError("");
+    setAnswers((prev) => {
+      const next = [...prev];
+      next[currentQuestion] = newCode;
+      return next;
+    });
+  };
+
+  const handleResetCodingTemplate = () => {
+    if (!isCodingInterview || isPaused || saving || codingRunning) return;
+    const starter = getFormattedStarter(currentQuestionObj, activeCodingLang);
+    handleCodeChange(starter);
+    setCodingSubmissions((prev) => {
+      const next = [...prev];
+      next[currentQuestion] = null;
+      return next;
+    });
+  };
+
+  const handleRunCode = async ({ useCustomInput = false } = {}) => {
+    if (!isCodingInterview || codingRunning || saving || isPaused) return;
+    const code = answers[currentQuestion] || "";
+    if (!code.trim()) {
+      setCodingError("Please write some code before running.");
+      return;
+    }
+
+    setCodingRunning(true);
+    setCodingError("");
+    try {
+      const res = await runCodingTestCasesApi({
+        questionId: currentQuestionObj?.id,
+        language: activeCodingLang,
+        code,
+        customInput: useCustomInput ? customStdin : undefined,
+      });
+      setCodingSubmissions((prev) => {
+        const next = [...prev];
+        next[currentQuestion] = res;
+        return next;
+      });
+    } catch (err) {
+      if (err.status === 401 && onAuthExpired) {
+        onAuthExpired();
+        return;
+      }
+      setCodingError(err.message || "Code execution failed.");
+    } finally {
+      setCodingRunning(false);
+    }
+  };
+
+  const handleSubmitCodingSolution = async () => {
+    if (!isCodingInterview || codingRunning || saving || isPaused) return;
+    const code = answers[currentQuestion] || "";
+    if (!code.trim()) {
+      setCodingError("Please write some code before submitting.");
+      return;
+    }
+
+    setCodingRunning(true);
+    setCodingError("");
+    setValidationError("");
+    try {
+      const res = await submitCodingSolutionApi({
+        questionId: currentQuestionObj?.id,
+        language: activeCodingLang,
+        code,
+      });
+      setCodingSubmissions((prev) => {
+        const next = [...prev];
+        next[currentQuestion] = res;
+        return next;
+      });
+    } catch (err) {
+      if (err.status === 401 && onAuthExpired) {
+        onAuthExpired();
+        return;
+      }
+      setCodingError(err.message || "Failed to evaluate solution.");
+    } finally {
+      setCodingRunning(false);
+    }
   };
 
   const progress = ((currentQuestion + 1) / totalQuestions) * 100;
@@ -1057,7 +1277,20 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
               <div className="answer-result-card" key={index}>
                 <div className="answer-result-top">
                   <span>
-                    Question {index + 1}
+                    {result.questionTitle
+                      ? `Problem ${index + 1}: ${result.questionTitle}`
+                      : `Question ${index + 1}`}
+                    {result.language && (
+                      <span className="answer-time-tag">
+                        <Code2 size={12} />
+                        {result.language}
+                      </span>
+                    )}
+                    {Number(result.totalTests) > 0 && (
+                      <span className="answer-time-tag">
+                        {result.passedTests || 0}/{result.totalTests} tests
+                      </span>
+                    )}
                     {Number(result.timeTakenSeconds) > 0 && (
                       <span className="answer-time-tag">
                         <Clock size={12} />
@@ -1080,11 +1313,46 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                   ></div>
                 </div>
 
-                <div className="your-answer">
-                  <h4>Your Answer</h4>
+                {(result.timeComplexity || result.spaceComplexity) && (
+                  <div className="coding-complexity-row">
+                    {result.timeComplexity && (
+                      <span className="coding-complexity-pill">
+                        Time: {result.timeComplexity}
+                      </span>
+                    )}
+                    {result.spaceComplexity && (
+                      <span className="coding-complexity-pill">
+                        Space: {result.spaceComplexity}
+                      </span>
+                    )}
+                    {result.executionStatus && (
+                      <span className="coding-complexity-pill">
+                        Status: {result.executionStatus}
+                      </span>
+                    )}
+                  </div>
+                )}
 
-                  <p>{result.answer || "No answer provided."}</p>
+                <div className="your-answer">
+                  <h4>
+                    {result.submittedCode ? "Your Submitted Code" : "Your Answer"}
+                  </h4>
+
+                  {result.submittedCode ? (
+                    <pre className="coding-result-code">
+                      <code>{result.submittedCode}</code>
+                    </pre>
+                  ) : (
+                    <p>{result.answer || "No answer provided."}</p>
+                  )}
                 </div>
+
+                {result.compilationError && (
+                  <div className="coding-compile-error-box">
+                    <strong>Compilation Error</strong>
+                    <pre>{result.compilationError}</pre>
+                  </div>
+                )}
 
                 <div className="feedback-message">
                   <Brain size={18} />
@@ -1186,8 +1454,12 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
           </div>
 
           <div className="interview-tag">
-            {interviewMode === "voice" ? "Voice Mode" : "Text Mode"} •{" "}
-            {details?.source === "resume" ? "Resume AI" : "Practice"}
+            {isCodingInterview
+              ? `Coding • ${activeCodingLang.toUpperCase()}`
+              : interviewMode === "voice"
+              ? "Voice Mode"
+              : "Text Mode"}{" "}
+            • {details?.source === "resume" ? "Resume AI" : "Practice"}
           </div>
         </div>
 
@@ -1205,33 +1477,69 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
           <div>
             <span>Difficulty &amp; Mode</span>
             <h3>
-              {difficulty} • {interviewMode === "voice" ? "Voice" : "Text"}
+              {currentQuestionObj?.difficulty || difficulty} •{" "}
+              {isCodingInterview
+                ? `Coding (${activeCodingLang})`
+                : interviewMode === "voice"
+                ? "Voice"
+                : "Text"}
             </h3>
           </div>
         </div>
 
-        <div className="interview-mode-bar" role="group" aria-label="Answer mode">
-            <div className="mode-switch-pills">
-              <button
-                type="button"
-                className={`mode-pill-btn ${interviewMode === "text" ? "active" : ""}`}
-                disabled={saving || isPaused}
-                onClick={() => handleModeSwitch("text")}
-              >
-                <Keyboard size={15} />
-                <span>Text Mode</span>
-              </button>
+        {isCodingInterview && details?.codingNotice && (
+          <div className="coding-personalization-banner" role="status">
+            <FileText size={16} />
+            <span>{details.codingNotice}</span>
+          </div>
+        )}
 
-              <button
-                type="button"
-                className={`mode-pill-btn ${interviewMode === "voice" ? "active" : ""}`}
-                disabled={saving || isPaused}
-                onClick={() => handleModeSwitch("voice")}
-              >
-                <Mic size={15} />
-                <span>Voice Mode</span>
-              </button>
-            </div>
+        <div className="interview-mode-bar" role="group" aria-label="Answer mode">
+            {isCodingInterview ? (
+              <div className="coding-lang-bar">
+                {[
+                  { id: "javascript", label: "JavaScript" },
+                  { id: "python", label: "Python" },
+                  { id: "java", label: "Java" },
+                  { id: "cpp", label: "C++" },
+                ].map((lang) => (
+                  <button
+                    key={lang.id}
+                    type="button"
+                    disabled={saving || isPaused || codingRunning}
+                    className={`mode-pill-btn ${
+                      activeCodingLang === lang.id ? "active" : ""
+                    }`}
+                    onClick={() => handleCodingLanguageSwitch(lang.id)}
+                  >
+                    <Code2 size={14} />
+                    <span>{lang.label}</span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="mode-switch-pills">
+                <button
+                  type="button"
+                  className={`mode-pill-btn ${interviewMode === "text" ? "active" : ""}`}
+                  disabled={saving || isPaused}
+                  onClick={() => handleModeSwitch("text")}
+                >
+                  <Keyboard size={15} />
+                  <span>Text Mode</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`mode-pill-btn ${interviewMode === "voice" ? "active" : ""}`}
+                  disabled={saving || isPaused}
+                  onClick={() => handleModeSwitch("voice")}
+                >
+                  <Mic size={15} />
+                  <span>Voice Mode</span>
+                </button>
+              </div>
+            )}
 
             <div className="voice-tts-controls">
               <div
@@ -1260,21 +1568,23 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                 <span>{isPaused ? "Resume Timer" : "Pause"}</span>
               </button>
 
-              <button
-                type="button"
-                className={`voice-speak-btn ${isSpeaking ? "speaking" : ""}`}
-                disabled={!ttsSupported || saving || isPaused}
-                onClick={() =>
-                  isSpeaking ? handleStopSpeaking() : handleSpeakQuestion()
-                }
-              >
-                {isSpeaking ? <VolumeX size={15} /> : <Volume2 size={15} />}
-                <span>
-                  {isSpeaking ? "Stop Voice" : "Read Question Aloud"}
-                </span>
-              </button>
+              {!isCodingInterview && (
+                <button
+                  type="button"
+                  className={`voice-speak-btn ${isSpeaking ? "speaking" : ""}`}
+                  disabled={!ttsSupported || saving || isPaused}
+                  onClick={() =>
+                    isSpeaking ? handleStopSpeaking() : handleSpeakQuestion()
+                  }
+                >
+                  {isSpeaking ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                  <span>
+                    {isSpeaking ? "Stop Voice" : "Read Question Aloud"}
+                  </span>
+                </button>
+              )}
 
-              {interviewMode === "voice" && ttsSupported && (
+              {!isCodingInterview && interviewMode === "voice" && ttsSupported && (
                 <button
                   type="button"
                   className={`voice-autospeak-btn ${autoSpeak ? "on" : ""}`}
@@ -1340,9 +1650,18 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
         <div className="question-card">
           <div className="question-number">
             <Sparkles size={18} />
-            QUESTION {currentQuestion + 1}
+            {isCodingInterview
+              ? `PROBLEM ${currentQuestion + 1}${
+                  currentQuestionObj?.title ? `: ${currentQuestionObj.title}` : ""
+                }`
+              : `QUESTION ${currentQuestion + 1}`}
             {currentTopic && (
               <span className="question-topic-pill">{currentTopic}</span>
+            )}
+            {isCodingInterview && currentQuestionObj?.difficulty && (
+              <span className="question-topic-pill">
+                {currentQuestionObj.difficulty}
+              </span>
             )}
             {isSpeaking && (
               <span className="ai-speaking-pill">
@@ -1355,10 +1674,195 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
           <h1>{getQuestionText(questions[currentQuestion])}</h1>
 
           <p className="question-description">
-            {interviewMode === "voice"
+            {isCodingInterview
+              ? "Read input from stdin and print exact expected output to stdout. Test with sample cases, then click Submit Code to evaluate against all test cases."
+              : interviewMode === "voice"
               ? "Listen to the question, record your spoken answer with the microphone, then review or edit your transcript before continuing."
               : "Take your time and explain your answer clearly. Try to include examples where possible."}
           </p>
+
+          {isCodingInterview && currentQuestionObj && (
+            <div className="coding-workspace">
+              {(currentQuestionObj.constraints?.length > 0 ||
+                currentQuestionObj.examples?.length > 0) && (
+                <div className="coding-problem-meta">
+                  {currentQuestionObj.examples?.length > 0 && (
+                    <div className="coding-examples-grid">
+                      {currentQuestionObj.examples.map((ex, exIdx) => (
+                        <div className="coding-example-card" key={exIdx}>
+                          <span className="coding-example-label">
+                            Example {exIdx + 1}
+                          </span>
+                          <div>
+                            <small>Input:</small>
+                            <pre>{ex.input}</pre>
+                          </div>
+                          <div>
+                            <small>Expected Output:</small>
+                            <pre>{ex.output}</pre>
+                          </div>
+                          {ex.explanation && (
+                            <p className="coding-example-exp">{ex.explanation}</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {currentQuestionObj.constraints?.length > 0 && (
+                    <div className="coding-constraints-box">
+                      <strong>Constraints</strong>
+                      <ul>
+                        {currentQuestionObj.constraints.map((c, cIdx) => (
+                          <li key={cIdx}>{c}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <CodeEditor
+                value={currentAnswer}
+                onChange={handleCodeChange}
+                language={activeCodingLang}
+                disabled={saving || isPaused}
+                onReset={handleResetCodingTemplate}
+              />
+
+              <div className="coding-custom-stdin">
+                <label htmlFor="custom-stdin-input">
+                  Custom Stdin Input (Optional for quick Run)
+                </label>
+                <textarea
+                  id="custom-stdin-input"
+                  rows={2}
+                  value={customStdin}
+                  disabled={saving || isPaused || codingRunning}
+                  onChange={(e) => setCustomStdin(e.target.value)}
+                  placeholder="Leave blank to run against built-in sample test cases..."
+                />
+              </div>
+
+              <div className="coding-actions-row">
+                <button
+                  type="button"
+                  className="coding-run-btn"
+                  disabled={codingRunning || saving || isPaused}
+                  onClick={() => handleRunCode({ useCustomInput: false })}
+                >
+                  <Play size={15} />
+                  <span>
+                    {codingRunning ? "Executing..." : "Run Sample Tests"}
+                  </span>
+                </button>
+
+                {customStdin.trim() && (
+                  <button
+                    type="button"
+                    className="coding-run-btn"
+                    disabled={codingRunning || saving || isPaused}
+                    onClick={() => handleRunCode({ useCustomInput: true })}
+                  >
+                    <Terminal size={15} />
+                    <span>Run Custom Input</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className="coding-submit-btn"
+                  disabled={codingRunning || saving || isPaused}
+                  onClick={handleSubmitCodingSolution}
+                >
+                  <CheckCircle2 size={15} />
+                  <span>
+                    {codingRunning ? "Evaluating..." : "Submit Code"}
+                  </span>
+                </button>
+
+                <span className="coding-elapsed-inline">
+                  <Clock size={14} />
+                  Elapsed: {formatDurationLabel(currentTimeTaken)} • Total:{" "}
+                  {formatDurationLabel(computedTotalDuration)}
+                </span>
+              </div>
+
+              {codingError && (
+                <div className="interview-error-banner" role="alert">
+                  <AlertCircle size={16} />
+                  <span>{codingError}</span>
+                </div>
+              )}
+
+              {activeCodingSubmission && (
+                <div className="coding-results-panel">
+                  <div className="coding-results-head">
+                    <div className="coding-verdict-row">
+                      {activeCodingSubmission.passed ? (
+                        <CheckCircle2 size={18} className="verdict-pass" />
+                      ) : (
+                        <XCircle size={18} className="verdict-fail" />
+                      )}
+                      <strong>
+                        {activeCodingSubmission.executionStatus} (
+                        {activeCodingSubmission.passedCount}/
+                        {activeCodingSubmission.totalCount} Passed)
+                      </strong>
+                    </div>
+                    <span className="answer-score">
+                      {activeCodingSubmission.score}/100
+                    </span>
+                  </div>
+
+                  {activeCodingSubmission.compilationError && (
+                    <div className="coding-compile-error-box">
+                      <strong>Compilation Error</strong>
+                      <pre>{activeCodingSubmission.compilationError}</pre>
+                    </div>
+                  )}
+
+                  <div className="coding-testcase-list">
+                    {(activeCodingSubmission.results || []).map((tc) => (
+                      <div
+                        key={tc.testCaseIndex}
+                        className={`coding-tc-card ${
+                          tc.passed ? "tc-pass" : "tc-fail"
+                        }`}
+                      >
+                        <div className="coding-tc-head">
+                          <span>
+                            Test Case #{tc.testCaseIndex}
+                            {tc.isHidden ? " (Hidden)" : ""}
+                          </span>
+                          <strong>{tc.statusDescription}</strong>
+                        </div>
+                        {!tc.isHidden && (
+                          <div className="coding-tc-io">
+                            <div>
+                              <small>Input</small>
+                              <pre>{tc.input}</pre>
+                            </div>
+                            <div>
+                              <small>Expected</small>
+                              <pre>{tc.expectedOutput}</pre>
+                            </div>
+                            <div>
+                              <small>Actual</small>
+                              <pre>{tc.actualOutput || "(empty)"}</pre>
+                            </div>
+                          </div>
+                        )}
+                        {tc.stderr && (
+                          <pre className="coding-tc-stderr">{tc.stderr}</pre>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {interviewMode === "voice" && (
             <div className="voice-recorder-panel">
@@ -1474,41 +1978,43 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
             </div>
           )}
 
-          <div className="answer-input-area">
-            <label htmlFor="answer">
-              {interviewMode === "voice"
-                ? "Your Transcribed Answer (Review & Edit Before Submitting)"
-                : "Your Answer"}
-            </label>
+          {!isCodingInterview && (
+            <div className="answer-input-area">
+              <label htmlFor="answer">
+                {interviewMode === "voice"
+                  ? "Your Transcribed Answer (Review & Edit Before Submitting)"
+                  : "Your Answer"}
+              </label>
 
-            <textarea
-              id="answer"
-              value={currentAnswer}
-              onChange={handleAnswerChange}
-              placeholder={
-                interviewMode === "voice"
-                  ? "Your spoken answer will appear here in real time. You can also review or edit any words before submitting..."
-                  : "Type your answer here..."
-              }
-              disabled={saving || isPaused}
-              rows={8}
-            />
+              <textarea
+                id="answer"
+                value={currentAnswer}
+                onChange={handleAnswerChange}
+                placeholder={
+                  interviewMode === "voice"
+                    ? "Your spoken answer will appear here in real time. You can also review or edit any words before submitting..."
+                    : "Type your answer here..."
+                }
+                disabled={saving || isPaused}
+                rows={8}
+              />
 
-            <div className="answer-footer">
-              <span>
-                {currentAnswer.trim()
-                  ? currentAnswer.trim().split(/\s+/).length
-                  : 0}{" "}
-                words
-              </span>
+              <div className="answer-footer">
+                <span>
+                  {currentAnswer.trim()
+                    ? currentAnswer.trim().split(/\s+/).length
+                    : 0}{" "}
+                  words
+                </span>
 
-              <span>
-                <Clock size={15} />
-                Elapsed: {formatDurationLabel(currentTimeTaken)} • Total:{" "}
-                {formatDurationLabel(computedTotalDuration)}
-              </span>
+                <span>
+                  <Clock size={15} />
+                  Elapsed: {formatDurationLabel(currentTimeTaken)} • Total:{" "}
+                  {formatDurationLabel(computedTotalDuration)}
+                </span>
+              </div>
             </div>
-          </div>
+          )}
 
           {(validationError || saveError) && (
             <div className="interview-error-banner" role="alert">

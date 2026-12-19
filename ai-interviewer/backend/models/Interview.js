@@ -1,9 +1,40 @@
 const mongoose = require("mongoose");
 
+const testResultSchema = new mongoose.Schema(
+  {
+    testCaseIndex: { type: Number },
+    isHidden: { type: Boolean, default: false },
+    input: { type: String, default: "" },
+    expectedOutput: { type: String, default: "" },
+    actualOutput: { type: String, default: "" },
+    passed: { type: Boolean, default: false },
+    statusDescription: { type: String, default: "" },
+    stderr: { type: String, default: "" },
+    time: { type: String, default: null },
+    memory: { type: Number, default: null },
+  },
+  { _id: false }
+);
+
 const responseItemSchema = new mongoose.Schema(
   {
     question: { type: String, required: true },
+    questionTitle: { type: String, default: "" },
+    topic: { type: String, default: "" },
+    difficulty: { type: String, default: "" },
     answer: { type: String, default: "" },
+    language: { type: String, default: "" },
+    submittedCode: { type: String, default: "" },
+    executionStatus: { type: String, default: "" },
+    compilationError: { type: String, default: "" },
+    passedTests: { type: Number, default: 0 },
+    totalTests: { type: Number, default: 0 },
+    testResults: {
+      type: [testResultSchema],
+      default: [],
+    },
+    timeComplexity: { type: String, default: "" },
+    spaceComplexity: { type: String, default: "" },
     score: { type: Number, required: true, min: 0, max: 100 },
     wordCount: { type: Number, default: 0 },
     feedback: { type: String, default: "" },
@@ -71,8 +102,23 @@ const interviewSchema = new mongoose.Schema(
     },
     interviewMode: {
       type: String,
-      enum: ["text", "voice"],
+      enum: ["text", "voice", "coding"],
       default: "text",
+      trim: true,
+    },
+    codingLanguage: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    resumeRef: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Resume",
+      default: null,
+    },
+    resumeFileName: {
+      type: String,
+      default: "",
       trim: true,
     },
     questionTimeLimitSeconds: {

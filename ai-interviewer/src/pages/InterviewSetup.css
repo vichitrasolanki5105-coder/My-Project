@@ -303,6 +303,10 @@
   gap: 12px;
 }
 
+.type-cards-grid.three-cols {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .type-card {
   padding: 15px 16px;
   border-radius: 15px;

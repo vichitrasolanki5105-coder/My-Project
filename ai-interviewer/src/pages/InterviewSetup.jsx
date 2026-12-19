@@ -24,10 +24,12 @@ import {
   X,
   Mic,
   Keyboard,
+  Braces,
 } from "lucide-react";
 
 import {
   setupInterviewApi,
+  setupCodingInterviewApi,
   uploadResumeApi,
   deleteResumeApi,
   generateResumeQuestionsApi,
@@ -45,10 +47,11 @@ import "./InterviewSetup.css";
 const ROLE_OPTIONS = [
   { name: "Frontend Developer", icon: Code2, tag: "UI & React" },
   { name: "Backend Developer", icon: Server, tag: "APIs & DB" },
+  { name: "Full Stack Developer", icon: Layers, tag: "End-to-End" },
   { name: "Java Developer", icon: Coffee, tag: "JVM & OOP" },
   { name: "Python Developer", icon: Terminal, tag: "Automation" },
   { name: "Data Scientist", icon: BarChart3, tag: "ML & Stats" },
-  { name: "Full Stack Developer", icon: Layers, tag: "End-to-End" },
+  { name: "Machine Learning Engineer", icon: Brain, tag: "PyTorch & NumPy" },
 ];
 
 const TYPE_OPTIONS = [
@@ -64,6 +67,19 @@ const TYPE_OPTIONS = [
     desc: "Behavioral, culture fit & communication skills",
     icon: BriefcaseBusiness,
   },
+  {
+    value: "Coding",
+    title: "Coding",
+    desc: "Live code editor, test cases & sandbox execution",
+    icon: Braces,
+  },
+];
+
+const CODING_LANGUAGE_OPTIONS = [
+  { value: "javascript", title: "JavaScript", desc: "Node.js ES2023" },
+  { value: "python", title: "Python", desc: "Python 3" },
+  { value: "java", title: "Java", desc: "OpenJDK" },
+  { value: "cpp", title: "C++", desc: "GCC C++17" },
 ];
 
 const DIFFICULTY_OPTIONS = [
@@ -73,6 +89,7 @@ const DIFFICULTY_OPTIONS = [
 ];
 
 const QUESTION_PRESETS = ["5", "10", "15", "20"];
+const CODING_QUESTION_PRESETS = ["2", "3", "4", "6"];
 const TIME_LIMIT_PRESETS = [
   { seconds: 60, label: "1 min", desc: "Fast-paced" },
   { seconds: 90, label: "1.5 min", desc: "Balanced" },
@@ -108,6 +125,7 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
   const [type, setType] = useState("Technical");
   const [difficulty, setDifficulty] = useState("Medium");
   const [questions, setQuestions] = useState("10");
+  const [codingLanguage, setCodingLanguage] = useState("javascript");
   const [questionTimeLimitSeconds, setQuestionTimeLimitSeconds] = useState(
     DEFAULT_QUESTION_TIME_SECONDS
   );
@@ -146,14 +164,35 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
     }
   };
 
-  const numericQuestions = Math.min(Math.max(Number(questions) || 10, 1), 20);
+  const isCodingType = type === "Coding";
+  const maxQuestionCount = isCodingType ? 8 : 20;
+  const activePresets = isCodingType ? CODING_QUESTION_PRESETS : QUESTION_PRESETS;
+  const numericQuestions = Math.min(
+    Math.max(Number(questions) || (isCodingType ? 3 : 10), 1),
+    maxQuestionCount
+  );
   const clampedTimeLimit = clampQuestionTimeLimit(questionTimeLimitSeconds);
   const maxDurationSeconds = numericQuestions * clampedTimeLimit;
+
+  const handleTypeSelect = (nextType) => {
+    setType(nextType);
+    setError("");
+    if (nextType === "Coding") {
+      setQuestions((prev) => {
+        const n = Number(prev);
+        return n >= 1 && n <= 8 && prev !== "10" ? prev : "3";
+      });
+      setQuestionTimeLimitSeconds(300);
+    } else if (type === "Coding") {
+      setQuestions("10");
+      setQuestionTimeLimitSeconds(DEFAULT_QUESTION_TIME_SECONDS);
+    }
+  };
 
   const handleQuestionCountInput = (val) => {
     const parsed = Number(val);
     if (Number.isNaN(parsed)) return;
-    const clamped = Math.min(Math.max(Math.round(parsed), 1), 20);
+    const clamped = Math.min(Math.max(Math.round(parsed), 1), maxQuestionCount);
     setQuestions(String(clamped));
   };
 
@@ -253,6 +292,39 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
     setLoading(true);
     setError("");
     try {
+      if (type === "Coding") {
+        const data = await setupCodingInterviewApi({
+          role,
+          difficulty,
+          language: codingLanguage,
+          questions: numericQuestions,
+          questionTimeLimitSeconds: clampedTimeLimit,
+          useResume: true,
+        });
+
+        onStart({
+          ...(data.config || {
+            role,
+            type: "Coding",
+            difficulty,
+            interviewMode: "coding",
+            codingLanguage,
+            questionTimeLimitSeconds: clampedTimeLimit,
+            questions: String(numericQuestions),
+          }),
+          type: "Coding",
+          interviewMode: "coding",
+          codingLanguage: data.config?.codingLanguage || codingLanguage,
+          questionTimeLimitSeconds:
+            data.config?.questionTimeLimitSeconds || clampedTimeLimit,
+          questionList: data.questionList || [],
+          resumePersonalization: data.resumePersonalization || null,
+          codingNotice: data.notice || "",
+          source: data.resumePersonalization?.resumeUsed ? "resume" : "standard",
+        });
+        return;
+      }
+
       if (questionSource === "resume") {
         if (!resume) {
           setError(
@@ -415,7 +487,7 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
                 <span className="setup-step-tag">Step 2</span>
               </div>
 
-              <div className="type-cards-grid">
+              <div className="type-cards-grid three-cols">
                 {TYPE_OPTIONS.map((item) => {
                   const Icon = item.icon;
                   const isSelected = type === item.value;
@@ -425,7 +497,7 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
                       key={item.value}
                       disabled={loading}
                       className={`type-card ${isSelected ? "selected" : ""}`}
-                      onClick={() => setType(item.value)}
+                      onClick={() => handleTypeSelect(item.value)}
                     >
                       <div className="type-card-top">
                         <div className="type-card-icon">
@@ -444,6 +516,38 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
                 })}
               </div>
             </div>
+
+            {isCodingType && (
+              <div className="setup-block">
+                <div className="setup-block-head">
+                  <h2>
+                    <Terminal size={19} />
+                    <span>Programming Language</span>
+                  </h2>
+                  <span className="setup-step-tag">Coding</span>
+                </div>
+
+                <div className="question-cards-grid">
+                  {CODING_LANGUAGE_OPTIONS.map((lang) => {
+                    const isSelected = codingLanguage === lang.value;
+                    return (
+                      <button
+                        type="button"
+                        key={lang.value}
+                        disabled={loading}
+                        className={`question-card ${
+                          isSelected ? "selected" : ""
+                        }`}
+                        onClick={() => setCodingLanguage(lang.value)}
+                      >
+                        <strong>{lang.title}</strong>
+                        <span>{lang.desc}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Step 3: Difficulty */}
             <div className="setup-block">
@@ -490,9 +594,12 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
               </div>
 
               <div className="question-cards-grid">
-                {QUESTION_PRESETS.map((preset) => {
+                {activePresets.map((preset) => {
                   const isSelected = String(numericQuestions) === preset;
-                  const mins = `~${Math.max(2, Math.round(Number(preset) * 1.5))} min`;
+                  const mins = `~${Math.max(
+                    2,
+                    Math.round((Number(preset) * clampedTimeLimit) / 60)
+                  )} min`;
                   return (
                     <button
                       type="button"
@@ -501,7 +608,9 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
                       className={`question-card ${isSelected ? "selected" : ""}`}
                       onClick={() => setQuestions(preset)}
                     >
-                      <strong>{preset} Questions</strong>
+                      <strong>
+                        {preset} {isCodingType ? "Problems" : "Questions"}
+                      </strong>
                       <span>
                         <Clock size={12} />
                         {mins}
@@ -513,13 +622,13 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
 
               <div className="question-custom-row">
                 <label htmlFor="custom-question-count">
-                  Custom count (1–20):
+                  Custom count (1–{maxQuestionCount}):
                 </label>
                 <input
                   id="custom-question-count"
                   type="range"
                   min="1"
-                  max="20"
+                  max={maxQuestionCount}
                   disabled={loading}
                   value={numericQuestions}
                   onChange={(e) => handleQuestionCountInput(e.target.value)}
@@ -527,7 +636,7 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
                 <input
                   type="number"
                   min="1"
-                  max="20"
+                  max={maxQuestionCount}
                   aria-label="Custom number of questions"
                   disabled={loading}
                   value={numericQuestions}
@@ -596,45 +705,47 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
               </div>
             </div>
 
-            {/* Step 5: Answer Mode (Text vs Voice) */}
-            <div className="setup-block">
-              <div className="setup-block-head">
-                <h2>
-                  <Mic size={19} />
-                  <span>Interview Mode</span>
-                </h2>
-                <span className="setup-step-tag">Step 5</span>
-              </div>
+            {/* Step 5: Answer Mode (Text vs Voice) for non-Coding interviews */}
+            {!isCodingType && (
+              <div className="setup-block">
+                <div className="setup-block-head">
+                  <h2>
+                    <Mic size={19} />
+                    <span>Interview Mode</span>
+                  </h2>
+                  <span className="setup-step-tag">Step 5</span>
+                </div>
 
-              <div className="type-cards-grid">
-                {ANSWER_MODE_OPTIONS.map((item) => {
-                  const Icon = item.icon;
-                  const isSelected = answerMode === item.value;
-                  return (
-                    <button
-                      type="button"
-                      key={item.value}
-                      disabled={loading}
-                      className={`type-card ${isSelected ? "selected" : ""}`}
-                      onClick={() => setAnswerMode(item.value)}
-                    >
-                      <div className="type-card-top">
-                        <div className="type-card-icon">
-                          <Icon size={18} />
+                <div className="type-cards-grid">
+                  {ANSWER_MODE_OPTIONS.map((item) => {
+                    const Icon = item.icon;
+                    const isSelected = answerMode === item.value;
+                    return (
+                      <button
+                        type="button"
+                        key={item.value}
+                        disabled={loading}
+                        className={`type-card ${isSelected ? "selected" : ""}`}
+                        onClick={() => setAnswerMode(item.value)}
+                      >
+                        <div className="type-card-top">
+                          <div className="type-card-icon">
+                            <Icon size={18} />
+                          </div>
+                          {isSelected && (
+                            <span className="type-card-check" aria-hidden="true">
+                              <Check size={13} />
+                            </span>
+                          )}
                         </div>
-                        {isSelected && (
-                          <span className="type-card-check" aria-hidden="true">
-                            <Check size={13} />
-                          </span>
-                        )}
-                      </div>
-                      <strong>{item.title}</strong>
-                      <span>{item.desc}</span>
-                    </button>
-                  );
-                })}
+                        <strong>{item.title}</strong>
+                        <span>{item.desc}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Step 6: Optional Resume Upload & Personalized Questions */}
             <div className="setup-block">
@@ -844,13 +955,23 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
               <div className="summary-row">
                 <span>Answer Mode</span>
                 <strong>
-                  {answerMode === "voice" ? "Voice (Mic + AI Speech)" : "Text"}
+                  {isCodingType
+                    ? `Coding (${
+                        CODING_LANGUAGE_OPTIONS.find(
+                          (l) => l.value === codingLanguage
+                        )?.title || codingLanguage
+                      })`
+                    : answerMode === "voice"
+                    ? "Voice (Mic + AI Speech)"
+                    : "Text"}
                 </strong>
               </div>
               <div className="summary-row">
                 <span>Question Source</span>
                 <strong>
-                  {questionSource === "resume"
+                  {isCodingType
+                    ? "Role + Latest Resume AI"
+                    : questionSource === "resume"
                     ? "AI From Resume"
                     : "Role Question Bank"}
                 </strong>

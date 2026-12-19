@@ -154,8 +154,8 @@ function getQuestionsForSetup({ role, type, difficulty, totalQuestions }) {
       difficulty === "Hard"
         ? [...HR_QUESTIONS.slice(8), ...HR_QUESTIONS.slice(0, 8)]
         : difficulty === "Medium"
-        ? [...HR_QUESTIONS.slice(4), ...HR_QUESTIONS.slice(0, 4)]
-        : HR_QUESTIONS;
+          ? [...HR_QUESTIONS.slice(4), ...HR_QUESTIONS.slice(0, 4)]
+          : HR_QUESTIONS;
     return shuffleArray(pool).slice(0, count);
   }
 
@@ -167,13 +167,13 @@ function getQuestionsForSetup({ role, type, difficulty, totalQuestions }) {
   const primaryPool =
     difficulty === "Hard"
       ? shuffleArray(roleQuestions.slice(5)).concat(
-          shuffleArray(roleQuestions.slice(0, 5))
-        )
+        shuffleArray(roleQuestions.slice(0, 5))
+      )
       : difficulty === "Medium"
-      ? shuffleArray(roleQuestions.slice(2)).concat(
+        ? shuffleArray(roleQuestions.slice(2)).concat(
           shuffleArray(roleQuestions.slice(0, 2))
         )
-      : shuffleArray(roleQuestions);
+        : shuffleArray(roleQuestions);
 
   const uniqueCombined = Array.from(
     new Set([...primaryPool, ...shuffleArray(GENERAL_TECHNICAL_QUESTIONS)])
