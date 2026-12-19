@@ -126,8 +126,14 @@ const CODING_QUESTIONS = [
     testCases: [
       { input: "4\n2 7 11 15\n9", expectedOutput: "0 1", isHidden: false },
       { input: "3\n3 2 4\n6", expectedOutput: "1 2", isHidden: false },
-      { input: "2\n3 3\n6", expectedOutput: "0 1", isHidden: true },
+      { input: "2\n3 3\n6", expectedOutput: "0 1", isHidden: false },
       { input: "5\n-1 -2 -3 -4 -5\n-8", expectedOutput: "2 4", isHidden: true },
+      { input: "4\n0 4 3 0\n0", expectedOutput: "0 3", isHidden: true },
+      { input: "5\n-3 4 3 90 1\n0", expectedOutput: "0 2", isHidden: true },
+      { input: "6\n1 5 8 12 19 25\n37", expectedOutput: "3 5", isHidden: true },
+      { input: "4\n10 -5 15 20\n15", expectedOutput: "1 3", isHidden: true },
+      { input: "7\n100 200 300 400 500 600 700\n1300", expectedOutput: "5 6", isHidden: true },
+      { input: "3\n-10 25 15\n5", expectedOutput: "0 2", isHidden: true },
     ],
     starterCode: {
       javascript: `const fs = require("fs");
@@ -231,8 +237,14 @@ int main() {
     testCases: [
       { input: "()[]{}", expectedOutput: "true", isHidden: false },
       { input: "(]", expectedOutput: "false", isHidden: false },
-      { input: "([{}])", expectedOutput: "true", isHidden: true },
+      { input: "([{}])", expectedOutput: "true", isHidden: false },
       { input: "(((", expectedOutput: "false", isHidden: true },
+      { input: "([)]", expectedOutput: "false", isHidden: true },
+      { input: "{[()()]}", expectedOutput: "true", isHidden: true },
+      { input: "]", expectedOutput: "false", isHidden: true },
+      { input: "((((((((()))))))))", expectedOutput: "true", isHidden: true },
+      { input: "{[(])}", expectedOutput: "false", isHidden: true },
+      { input: "([]{})[()]", expectedOutput: "true", isHidden: true },
     ],
     starterCode: {
       javascript: `const fs = require("fs");
@@ -319,8 +331,14 @@ int main() {
     testCases: [
       { input: "6\n-1 0 3 5 9 12\n9", expectedOutput: "4", isHidden: false },
       { input: "6\n-1 0 3 5 9 12\n2", expectedOutput: "-1", isHidden: false },
-      { input: "1\n5\n5", expectedOutput: "0", isHidden: true },
+      { input: "1\n5\n5", expectedOutput: "0", isHidden: false },
       { input: "5\n1 3 5 7 9\n1", expectedOutput: "0", isHidden: true },
+      { input: "5\n1 3 5 7 9\n9", expectedOutput: "4", isHidden: true },
+      { input: "1\n7\n2", expectedOutput: "-1", isHidden: true },
+      { input: "7\n-20 -10 -3 0 4 15 30\n-3", expectedOutput: "2", isHidden: true },
+      { input: "8\n2 4 6 8 10 12 14 16\n100", expectedOutput: "-1", isHidden: true },
+      { input: "4\n-50 -25 0 25\n-50", expectedOutput: "0", isHidden: true },
+      { input: "6\n10 20 30 40 50 60\n40", expectedOutput: "3", isHidden: true },
     ],
     starterCode: {
       javascript: `const fs = require("fs");
@@ -415,14 +433,16 @@ int main() {
       },
     ],
     testCases: [
-      {
-        input: "A man, a plan, a canal: Panama",
-        expectedOutput: "true",
-        isHidden: false,
-      },
+      { input: "A man, a plan, a canal: Panama", expectedOutput: "true", isHidden: false },
       { input: "race a car", expectedOutput: "false", isHidden: false },
-      { input: " ", expectedOutput: "true", isHidden: true },
+      { input: " ", expectedOutput: "true", isHidden: false },
       { input: "0P", expectedOutput: "false", isHidden: true },
+      { input: "Was it a car or a cat I saw?", expectedOutput: "true", isHidden: true },
+      { input: "No 'x' in Nixon", expectedOutput: "true", isHidden: true },
+      { input: "12321", expectedOutput: "true", isHidden: true },
+      { input: "123ab321", expectedOutput: "false", isHidden: true },
+      { input: "Madam, I'm Adam!", expectedOutput: "true", isHidden: true },
+      { input: "ab@a", expectedOutput: "true", isHidden: true },
     ],
     starterCode: {
       javascript: `const fs = require("fs");
@@ -516,8 +536,14 @@ int main() {
     testCases: [
       { input: "9\n-2 1 -3 4 -1 2 1 -5 4", expectedOutput: "6", isHidden: false },
       { input: "1\n1", expectedOutput: "1", isHidden: false },
-      { input: "5\n-5 -2 -3 -1 -4", expectedOutput: "-1", isHidden: true },
+      { input: "5\n-5 -2 -3 -1 -4", expectedOutput: "-1", isHidden: false },
       { input: "5\n5 4 -1 7 8", expectedOutput: "23", isHidden: true },
+      { input: "1\n-7", expectedOutput: "-7", isHidden: true },
+      { input: "6\n0 0 0 0 0 0", expectedOutput: "0", isHidden: true },
+      { input: "6\n10 -20 15 10 -5 12", expectedOutput: "32", isHidden: true },
+      { input: "4\n-2 10 -3 4", expectedOutput: "11", isHidden: true },
+      { input: "7\n3 -2 5 -1 2 -8 6", expectedOutput: "7", isHidden: true },
+      { input: "3\n-1 0 -2", expectedOutput: "0", isHidden: true },
     ],
     starterCode: {
       javascript: `const fs = require("fs");
@@ -611,8 +637,14 @@ int main() {
     testCases: [
       { input: "abcabcbb", expectedOutput: "3", isHidden: false },
       { input: "bbbbb", expectedOutput: "1", isHidden: false },
-      { input: "pwwkew", expectedOutput: "3", isHidden: true },
+      { input: "pwwkew", expectedOutput: "3", isHidden: false },
       { input: "dvdf", expectedOutput: "3", isHidden: true },
+      { input: "a", expectedOutput: "1", isHidden: true },
+      { input: "abcdefg", expectedOutput: "7", isHidden: true },
+      { input: "abba", expectedOutput: "2", isHidden: true },
+      { input: "tmmzuxt", expectedOutput: "5", isHidden: true },
+      { input: "anviaj", expectedOutput: "5", isHidden: true },
+      { input: "ohvhjdml", expectedOutput: "6", isHidden: true },
     ],
     starterCode: {
       javascript: `const fs = require("fs");
@@ -698,8 +730,14 @@ int main() {
     testCases: [
       { input: "3\n1 2 5\n11", expectedOutput: "3", isHidden: false },
       { input: "1\n2\n3", expectedOutput: "-1", isHidden: false },
-      { input: "1\n1\n0", expectedOutput: "0", isHidden: true },
+      { input: "1\n1\n0", expectedOutput: "0", isHidden: false },
       { input: "3\n2 5 10\n27", expectedOutput: "4", isHidden: true },
+      { input: "4\n186 419 83 408\n6249", expectedOutput: "20", isHidden: true },
+      { input: "2\n3 7\n1", expectedOutput: "-1", isHidden: true },
+      { input: "3\n1 3 4\n6", expectedOutput: "2", isHidden: true },
+      { input: "2\n5 10\n15", expectedOutput: "2", isHidden: true },
+      { input: "3\n2 4 6\n7", expectedOutput: "-1", isHidden: true },
+      { input: "4\n1 5 10 25\n63", expectedOutput: "6", isHidden: true },
     ],
     starterCode: {
       javascript: `const fs = require("fs");
@@ -796,8 +834,14 @@ int main() {
     testCases: [
       { input: "4\n1 2 3 4", expectedOutput: "24 12 8 6", isHidden: false },
       { input: "5\n-1 1 0 -3 3", expectedOutput: "0 0 9 0 0", isHidden: false },
-      { input: "2\n5 7", expectedOutput: "7 5", isHidden: true },
+      { input: "2\n5 7", expectedOutput: "7 5", isHidden: false },
       { input: "4\n2 0 4 0", expectedOutput: "0 0 0 0", isHidden: true },
+      { input: "3\n-2 -3 -4", expectedOutput: "12 8 6", isHidden: true },
+      { input: "5\n1 1 1 1 1", expectedOutput: "1 1 1 1 1", isHidden: true },
+      { input: "4\n0 10 20 30", expectedOutput: "6000 0 0 0", isHidden: true },
+      { input: "3\n10 0 0", expectedOutput: "0 0 0", isHidden: true },
+      { input: "5\n2 3 4 5 6", expectedOutput: "360 240 180 144 120", isHidden: true },
+      { input: "4\n-1 -1 -1 -1", expectedOutput: "-1 -1 -1 -1", isHidden: true },
     ],
     starterCode: {
       javascript: `const fs = require("fs");
@@ -903,14 +947,16 @@ int main() {
       },
     ],
     testCases: [
-      {
-        input: "12\n0 1 0 2 1 0 1 3 2 1 2 1",
-        expectedOutput: "6",
-        isHidden: false,
-      },
+      { input: "12\n0 1 0 2 1 0 1 3 2 1 2 1", expectedOutput: "6", isHidden: false },
       { input: "6\n4 2 0 3 2 5", expectedOutput: "9", isHidden: false },
-      { input: "4\n1 2 3 4", expectedOutput: "0", isHidden: true },
+      { input: "4\n1 2 3 4", expectedOutput: "0", isHidden: false },
       { input: "5\n5 0 0 0 5", expectedOutput: "15", isHidden: true },
+      { input: "1\n8", expectedOutput: "0", isHidden: true },
+      { input: "2\n4 9", expectedOutput: "0", isHidden: true },
+      { input: "4\n4 3 2 1", expectedOutput: "0", isHidden: true },
+      { input: "7\n3 0 2 0 4 0 2", expectedOutput: "9", isHidden: true },
+      { input: "5\n0 0 0 0 0", expectedOutput: "0", isHidden: true },
+      { input: "6\n5 2 1 2 1 5", expectedOutput: "14", isHidden: true },
     ],
     starterCode: {
       javascript: `const fs = require("fs");
@@ -1003,8 +1049,14 @@ int main() {
     testCases: [
       { input: "horse\nros", expectedOutput: "3", isHidden: false },
       { input: "intention\nexecution", expectedOutput: "5", isHidden: false },
-      { input: "abc\nabc", expectedOutput: "0", isHidden: true },
+      { input: "abc\nabc", expectedOutput: "0", isHidden: false },
       { input: "kitten\nsitting", expectedOutput: "3", isHidden: true },
+      { input: "a\nb", expectedOutput: "1", isHidden: true },
+      { input: "ab\nba", expectedOutput: "2", isHidden: true },
+      { input: "algorithm\naltruistic", expectedOutput: "6", isHidden: true },
+      { input: "zoologicoarchaeologist\nzoogeologist", expectedOutput: "10", isHidden: true },
+      { input: "saturday\nsunday", expectedOutput: "3", isHidden: true },
+      { input: "abcde\nab", expectedOutput: "3", isHidden: true },
     ],
     starterCode: {
       javascript: `const fs = require("fs");
@@ -1087,8 +1139,14 @@ int main() {
     testCases: [
       { input: "(()", expectedOutput: "2", isHidden: false },
       { input: ")()())", expectedOutput: "4", isHidden: false },
-      { input: "()(())", expectedOutput: "6", isHidden: true },
+      { input: "()(())", expectedOutput: "6", isHidden: false },
       { input: "(((", expectedOutput: "0", isHidden: true },
+      { input: "((()))", expectedOutput: "6", isHidden: true },
+      { input: "()(()", expectedOutput: "2", isHidden: true },
+      { input: "()))((()", expectedOutput: "2", isHidden: true },
+      { input: "()", expectedOutput: "2", isHidden: true },
+      { input: ")(", expectedOutput: "0", isHidden: true },
+      { input: "(()(((()", expectedOutput: "2", isHidden: true },
     ],
     starterCode: {
       javascript: `const fs = require("fs");
@@ -1171,8 +1229,14 @@ int main() {
     testCases: [
       { input: "6\n2 1 5 6 2 3", expectedOutput: "10", isHidden: false },
       { input: "2\n2 4", expectedOutput: "4", isHidden: false },
-      { input: "1\n9", expectedOutput: "9", isHidden: true },
+      { input: "1\n9", expectedOutput: "9", isHidden: false },
       { input: "5\n1 1 1 1 1", expectedOutput: "5", isHidden: true },
+      { input: "4\n0 0 0 0", expectedOutput: "0", isHidden: true },
+      { input: "5\n1 2 3 4 5", expectedOutput: "9", isHidden: true },
+      { input: "5\n5 4 3 2 1", expectedOutput: "9", isHidden: true },
+      { input: "6\n6 2 5 4 5 1", expectedOutput: "12", isHidden: true },
+      { input: "3\n2 1 2", expectedOutput: "3", isHidden: true },
+      { input: "4\n4 2 0 3", expectedOutput: "4", isHidden: true },
     ],
     starterCode: {
       javascript: `const fs = require("fs");
@@ -1267,26 +1331,16 @@ int main() {
       },
     ],
     testCases: [
-      {
-        input: "3\nADD 1 50 2\nADD 2 30 1\nINC 1 1",
-        expectedOutput: "2 180",
-        isHidden: false,
-      },
-      {
-        input: "4\nADD 10 25 2\nADD 20 10 5\nREMOVE 10\nINC 20 -2",
-        expectedOutput: "1 30",
-        isHidden: false,
-      },
-      {
-        input: "3\nADD 5 100 1\nINC 5 -1\nADD 6 40 2",
-        expectedOutput: "1 80",
-        isHidden: true,
-      },
-      {
-        input: "2\nADD 1 15 2\nREMOVE 1",
-        expectedOutput: "0 0",
-        isHidden: true,
-      },
+      { input: "3\nADD 1 50 2\nADD 2 30 1\nINC 1 1", expectedOutput: "2 180", isHidden: false },
+      { input: "4\nADD 10 25 2\nADD 20 10 5\nREMOVE 10\nINC 20 -2", expectedOutput: "1 30", isHidden: false },
+      { input: "3\nADD 5 100 1\nINC 5 -1\nADD 6 40 2", expectedOutput: "1 80", isHidden: false },
+      { input: "2\nADD 1 15 2\nREMOVE 1", expectedOutput: "0 0", isHidden: true },
+      { input: "4\nADD 1 10 3\nADD 1 12 2\nINC 1 -1\nADD 2 50 1", expectedOutput: "2 98", isHidden: true },
+      { input: "3\nREMOVE 99\nINC 99 5\nADD 3 15 4", expectedOutput: "1 60", isHidden: true },
+      { input: "5\nADD 1 20 1\nADD 2 30 2\nADD 3 40 3\nINC 2 -5\nREMOVE 1", expectedOutput: "1 120", isHidden: true },
+      { input: "2\nADD 7 99 0\nADD 8 10 2", expectedOutput: "1 20", isHidden: true },
+      { input: "4\nADD 1 100 2\nINC 1 3\nADD 2 50 4\nINC 2 -4", expectedOutput: "1 500", isHidden: true },
+      { input: "3\nADD 11 15 2\nADD 11 20 3\nREMOVE 11", expectedOutput: "0 0", isHidden: true },
     ],
     starterCode: {
       javascript: `const fs = require("fs");
@@ -1410,12 +1464,14 @@ int main() {
     testCases: [
       { input: "#header .btn\ndiv ul li a", expectedOutput: "1", isHidden: false },
       { input: ".card .title\n.card h2.title", expectedOutput: "2", isHidden: false },
-      { input: "button.primary\nform .submit", expectedOutput: "2", isHidden: true },
-      {
-        input: "#app #sidebar\n#app .menu .item span",
-        expectedOutput: "1",
-        isHidden: true,
-      },
+      { input: "button.primary\nform .submit", expectedOutput: "2", isHidden: false },
+      { input: "#app #sidebar\n#app .menu .item span", expectedOutput: "1", isHidden: true },
+      { input: "div p span\nh1", expectedOutput: "1", isHidden: true },
+      { input: "#root\n.a.b.c.d.e", expectedOutput: "1", isHidden: true },
+      { input: "ul.list li.item a\n#nav a", expectedOutput: "2", isHidden: true },
+      { input: ".btn.active\n.btn .icon", expectedOutput: "2", isHidden: true },
+      { input: "div#main.wrap\n#main div.wrap", expectedOutput: "2", isHidden: true },
+      { input: "section article p\ndiv.card span", expectedOutput: "2", isHidden: true },
     ],
     starterCode: {
       javascript: `const fs = require("fs");
@@ -1538,16 +1594,14 @@ int main() {
     testCases: [
       { input: "4 2 10\n1 2 5 11", expectedOutput: "ALLOW ALLOW BLOCK ALLOW", isHidden: false },
       { input: "4 1 5\n1 3 6 10", expectedOutput: "ALLOW BLOCK ALLOW BLOCK", isHidden: false },
-      {
-        input: "5 3 4\n2 2 2 2 6",
-        expectedOutput: "ALLOW ALLOW ALLOW BLOCK ALLOW",
-        isHidden: true,
-      },
-      {
-        input: "4 2 1\n5 5 5 6",
-        expectedOutput: "ALLOW ALLOW BLOCK ALLOW",
-        isHidden: true,
-      },
+      { input: "5 3 4\n2 2 2 2 6", expectedOutput: "ALLOW ALLOW ALLOW BLOCK ALLOW", isHidden: false },
+      { input: "4 2 1\n5 5 5 6", expectedOutput: "ALLOW ALLOW BLOCK ALLOW", isHidden: true },
+      { input: "1 1 10\n42", expectedOutput: "ALLOW", isHidden: true },
+      { input: "5 2 3\n1 2 3 4 5", expectedOutput: "ALLOW ALLOW BLOCK ALLOW ALLOW", isHidden: true },
+      { input: "6 3 5\n0 1 2 3 5 6", expectedOutput: "ALLOW ALLOW ALLOW BLOCK ALLOW ALLOW", isHidden: true },
+      { input: "4 4 10\n1 2 3 4", expectedOutput: "ALLOW ALLOW ALLOW ALLOW", isHidden: true },
+      { input: "5 1 1\n10 10 11 11 12", expectedOutput: "ALLOW BLOCK ALLOW BLOCK ALLOW", isHidden: true },
+      { input: "6 2 6\n1 4 5 7 10 12", expectedOutput: "ALLOW ALLOW BLOCK ALLOW ALLOW BLOCK", isHidden: true },
     ],
     starterCode: {
       javascript: `const fs = require("fs");
@@ -1660,22 +1714,16 @@ int main() {
       },
     ],
     testCases: [
-      {
-        input: "4\nbooks 120\ntech 500\nbooks 450\ntech 100",
-        expectedOutput: "tech 600",
-        isHidden: false,
-      },
-      {
-        input: "3\ncloud 200\napi 200\ndb 150",
-        expectedOutput: "api 200",
-        isHidden: false,
-      },
-      {
-        input: "3\nsaas 900\nsaas 100\nai 950",
-        expectedOutput: "saas 1000",
-        isHidden: true,
-      },
+      { input: "4\nbooks 120\ntech 500\nbooks 450\ntech 100", expectedOutput: "tech 600", isHidden: false },
+      { input: "3\ncloud 200\napi 200\ndb 150", expectedOutput: "api 200", isHidden: false },
+      { input: "3\nsaas 900\nsaas 100\nai 950", expectedOutput: "saas 1000", isHidden: false },
       { input: "1\nmobile 75", expectedOutput: "mobile 75", isHidden: true },
+      { input: "4\nbeta 300\nalpha 300\ngamma 300\nbeta 0", expectedOutput: "alpha 300", isHidden: true },
+      { input: "5\nui 10\nux 20\nui 20\ndb 30\napi 29", expectedOutput: "db 30", isHidden: true },
+      { input: "3\nx 1000\ny 500\ny 600", expectedOutput: "y 1100", isHidden: true },
+      { input: "4\nml 150\nai 150\nml 50\nai 50", expectedOutput: "ai 200", isHidden: true },
+      { input: "2\nfin 999\nhr 1000", expectedOutput: "hr 1000", isHidden: true },
+      { input: "5\na 1\nb 2\nc 3\na 2\nb 1", expectedOutput: "a 3", isHidden: true },
     ],
     starterCode: {
       javascript: `const fs = require("fs");
@@ -1793,8 +1841,14 @@ int main() {
     testCases: [
       { input: "3\n101 2\n102 5\n103 5", expectedOutput: "102 103 101", isHidden: false },
       { input: "4\n40 1\n10 3\n30 2\n20 3", expectedOutput: "10 20 30 40", isHidden: false },
-      { input: "3\n5 10\n2 10\n9 10", expectedOutput: "2 5 9", isHidden: true },
+      { input: "3\n5 10\n2 10\n9 10", expectedOutput: "2 5 9", isHidden: false },
       { input: "2\n7 1\n3 9", expectedOutput: "3 7", isHidden: true },
+      { input: "1\n42 1", expectedOutput: "42", isHidden: true },
+      { input: "5\n50 4\n40 4\n30 4\n20 4\n10 4", expectedOutput: "10 20 30 40 50", isHidden: true },
+      { input: "4\n1 100\n2 50\n3 100\n4 75", expectedOutput: "1 3 4 2", isHidden: true },
+      { input: "5\n10 -1\n20 0\n30 -1\n40 5\n50 0", expectedOutput: "40 20 50 10 30", isHidden: true },
+      { input: "3\n999 8\n111 8\n555 8", expectedOutput: "111 555 999", isHidden: true },
+      { input: "4\n8 2\n4 4\n6 3\n2 5", expectedOutput: "2 4 6 8", isHidden: true },
     ],
     starterCode: {
       javascript: `const fs = require("fs");
@@ -1911,8 +1965,14 @@ int main() {
     testCases: [
       { input: "3\n10 20 30", expectedOutput: "-1.22 0.00 1.22", isHidden: false },
       { input: "4\n2 2 4 4", expectedOutput: "-1.00 -1.00 1.00 1.00", isHidden: false },
-      { input: "3\n5 5 5", expectedOutput: "0.00 0.00 0.00", isHidden: true },
+      { input: "3\n5 5 5", expectedOutput: "0.00 0.00 0.00", isHidden: false },
       { input: "2\n0 4", expectedOutput: "-1.00 1.00", isHidden: true },
+      { input: "1\n100", expectedOutput: "0.00", isHidden: true },
+      { input: "5\n1 2 3 4 5", expectedOutput: "-1.41 -0.71 0.00 0.71 1.41", isHidden: true },
+      { input: "4\n-10 0 10 20", expectedOutput: "-1.34 -0.45 0.45 1.34", isHidden: true },
+      { input: "3\n-5 -5 5", expectedOutput: "-0.71 -0.71 1.41", isHidden: true },
+      { input: "4\n100 200 300 400", expectedOutput: "-1.34 -0.45 0.45 1.34", isHidden: true },
+      { input: "2\n10 10", expectedOutput: "0.00 0.00", isHidden: true },
     ],
     starterCode: {
       javascript: `const fs = require("fs");
@@ -2031,8 +2091,14 @@ int main() {
     testCases: [
       { input: "4\n1 0 1 1\n1 1 1 0", expectedOutput: "0.67", isHidden: false },
       { input: "4\n1 1 0 0\n1 1 0 0", expectedOutput: "1.00", isHidden: false },
-      { input: "3\n0 0 0\n1 1 0", expectedOutput: "0.00", isHidden: true },
+      { input: "3\n0 0 0\n1 1 0", expectedOutput: "0.00", isHidden: false },
       { input: "5\n1 1 1 0 0\n1 1 0 0 0", expectedOutput: "0.80", isHidden: true },
+      { input: "1\n1\n1", expectedOutput: "1.00", isHidden: true },
+      { input: "1\n1\n0", expectedOutput: "0.00", isHidden: true },
+      { input: "6\n1 1 1 0 0 0\n1 0 1 1 0 1", expectedOutput: "0.57", isHidden: true },
+      { input: "4\n0 1 0 1\n1 0 1 0", expectedOutput: "0.00", isHidden: true },
+      { input: "5\n1 1 1 1 1\n1 1 1 1 0", expectedOutput: "0.89", isHidden: true },
+      { input: "4\n1 0 1 0\n1 0 0 0", expectedOutput: "0.67", isHidden: true },
     ],
     starterCode: {
       javascript: `const fs = require("fs");

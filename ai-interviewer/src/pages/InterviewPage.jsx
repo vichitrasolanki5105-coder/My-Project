@@ -28,10 +28,13 @@ import {
   Loader2,
   Code2,
   FileText,
+  FlaskConical,
+  Flag,
 } from "lucide-react";
 
 import { saveInterviewHistory } from "../utils/interviewHistory";
 import {
+  startCodingQuestionApi,
   runCodingTestCasesApi,
   submitCodingSolutionApi,
 } from "../utils/api";
@@ -271,11 +274,36 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     return normalizeCodeFormatting(raw || getDefaultStarterCode(lang), lang);
   };
 
-  const [currentQuestion, setCurrentQuestion] = useState(0);
+  const restoredStates = Array.isArray(details?.questionStates)
+    ? details.questionStates
+    : [];
+
+  const [currentQuestion, setCurrentQuestion] = useState(() => {
+    if (
+      isCodingInterview &&
+      Number.isInteger(details?.initialQuestionIndex) &&
+      details.initialQuestionIndex >= 0 &&
+      details.initialQuestionIndex < totalQuestions
+    ) {
+      return details.initialQuestionIndex;
+    }
+    return 0;
+  });
+
   const [answers, setAnswers] = useState(() => {
     if (isCodingInterview) {
-      const lang = details?.codingLanguage || "javascript";
-      return questions.map((q) => getFormattedStarter(q, lang));
+      const defaultLang = details?.codingLanguage || "javascript";
+      return questions.map((q, idx) => {
+        const st = restoredStates[idx];
+        if (st?.locked) {
+          return normalizeCodeFormatting(
+            st.submittedCode || "",
+            st.language || defaultLang
+          );
+        }
+        const qLang = st?.language || defaultLang;
+        return getFormattedStarter(q, qLang);
+      });
     }
     return Array(totalQuestions).fill("");
   });
@@ -283,24 +311,43 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     details?.codingLanguage || "javascript"
   );
   const [codingLanguageByQuestion, setCodingLanguageByQuestion] = useState(() =>
-    Array(totalQuestions).fill(details?.codingLanguage || "javascript")
+    questions.map(
+      (_, idx) =>
+        restoredStates[idx]?.language || details?.codingLanguage || "javascript"
+    )
   );
   const [codingSubmissions, setCodingSubmissions] = useState(() =>
-    Array(totalQuestions).fill(null)
+    questions.map((_, idx) => restoredStates[idx]?.submission || null)
+  );
+  const [codingSubmittedByQuestion, setCodingSubmittedByQuestion] = useState(
+    () => questions.map((_, idx) => Boolean(restoredStates[idx]?.locked))
   );
   const [selectedTestCaseByQuestion, setSelectedTestCaseByQuestion] = useState(
     () => Array(totalQuestions).fill(0)
   );
+  const [codingPanelTab, setCodingPanelTab] = useState("testcases");
+  const [codingLeftTab, setCodingLeftTab] = useState("problem");
   const [customStdin, setCustomStdin] = useState("");
   const [codingRunning, setCodingRunning] = useState(false);
   const [codingAction, setCodingAction] = useState(null);
   const [codingError, setCodingError] = useState("");
 
+  const codingSessionId = details?.codingSessionId || "";
+
   const [timeRemainingByQuestion, setTimeRemainingByQuestion] = useState(() =>
-    Array(totalQuestions).fill(questionTimeLimit)
+    questions.map((_, idx) => {
+      const rem = restoredStates[idx]?.remainingSeconds;
+      return Number.isFinite(Number(rem)) ? Number(rem) : questionTimeLimit;
+    })
   );
+  const [overallTimeRemaining, setOverallTimeRemaining] = useState(() => {
+    const rem = details?.overallRemainingSeconds;
+    return Number.isFinite(Number(rem))
+      ? Number(rem)
+      : totalQuestions * questionTimeLimit;
+  });
   const [timeTakenByQuestion, setTimeTakenByQuestion] = useState(() =>
-    Array(totalQuestions).fill(0)
+    questions.map((_, idx) => Number(restoredStates[idx]?.timeTakenSeconds) || 0)
   );
   const [isPaused, setIsPaused] = useState(false);
   const [autoAdvanceNotice, setAutoAdvanceNotice] = useState("");
@@ -338,14 +385,62 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   const interimRef = useRef("");
   const questionsRef = useRef(questions);
   const voiceLangRef = useRef(voiceLang);
-  const timeTakenRef = useRef(Array(totalQuestions).fill(0));
+  const timeTakenRef = useRef(
+    questions.map((_, idx) => Number(restoredStates[idx]?.timeTakenSeconds) || 0)
+  );
+  const overallRemainingRef = useRef(
+    Number.isFinite(Number(details?.overallRemainingSeconds))
+      ? Number(details.overallRemainingSeconds)
+      : totalQuestions * questionTimeLimit
+  );
+  const overallExpiredRef = useRef(false);
+  const answersRef = useRef(answers);
+  const codingLangsRef = useRef(codingLanguageByQuestion);
+  const codingSubmissionsRef = useRef(codingSubmissions);
+  const codingSubmittedRef = useRef(codingSubmittedByQuestion);
+  const autoSubmitStartedRef = useRef(
+    questions.map((_, idx) => Boolean(restoredStates[idx]?.locked))
+  );
   const submittingRef = useRef(false);
   const expiredQuestionRef = useRef(-1);
   const autoAdvanceFnRef = useRef(null);
+  const codingTimeoutFnRef = useRef(null);
 
   useEffect(() => {
     activeQuestionRef.current = currentQuestion;
   }, [currentQuestion]);
+
+  useEffect(() => {
+    answersRef.current = answers;
+  }, [answers]);
+
+  useEffect(() => {
+    codingLangsRef.current = codingLanguageByQuestion;
+  }, [codingLanguageByQuestion]);
+
+  useEffect(() => {
+    codingSubmissionsRef.current = codingSubmissions;
+  }, [codingSubmissions]);
+
+  useEffect(() => {
+    codingSubmittedRef.current = codingSubmittedByQuestion;
+  }, [codingSubmittedByQuestion]);
+
+  useEffect(() => {
+    if (!isCodingInterview || !codingSessionId || finished) return;
+    const qObj = questions[currentQuestion];
+    startCodingQuestionApi({
+      codingSessionId,
+      questionIndex: currentQuestion,
+      questionId: qObj?.id,
+    }).catch(() => {});
+  }, [
+    codingSessionId,
+    currentQuestion,
+    finished,
+    isCodingInterview,
+    questions,
+  ]);
 
   useEffect(() => {
     interimRef.current = interimTranscript;
@@ -723,6 +818,24 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
       ? savedInterview.responses
       : localResults;
   const aiFeedback = savedInterview?.aiFeedback || null;
+  const codingAggregateStats = useMemo(() => {
+    if (!isCodingInterview) {
+      return { passedTests: 0, failedTests: 0, totalTests: 0 };
+    }
+    let passedTests = 0;
+    let totalTests = 0;
+    for (const item of displayResults) {
+      const p = Number(item?.passedTests) || 0;
+      const t = Number(item?.totalTests) || 0;
+      passedTests += p;
+      totalTests += t;
+    }
+    return {
+      passedTests,
+      failedTests: Math.max(0, totalTests - passedTests),
+      totalTests,
+    };
+  }, [displayResults, isCodingInterview]);
   const computedTotalDuration = timeTakenByQuestion.reduce(
     (sum, sec) => sum + (Number(sec) || 0),
     0
@@ -735,7 +848,11 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   const currentTimeRemaining =
     timeRemainingByQuestion[currentQuestion] ?? questionTimeLimit;
   const currentTimeTaken = timeTakenByQuestion[currentQuestion] ?? 0;
-  const timerPhase = getTimerPhase(currentTimeRemaining, { isPaused });
+  const isCurrentCodingLocked =
+    isCodingInterview && Boolean(codingSubmittedByQuestion[currentQuestion]);
+  const timerPhase = getTimerPhase(currentTimeRemaining, {
+    isPaused: isPaused || isCurrentCodingLocked,
+  });
 
   const handleAnswerChange = (e) => {
     if (isPaused) return;
@@ -759,8 +876,169 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     });
   };
 
+  const executeCodingSolution = useCallback(
+    async ({ mode, autoSubmitted = false, questionIndexOverride } = {}) => {
+      if (!isCodingInterview || saving) return null;
+      const targetIndex = Number.isInteger(questionIndexOverride)
+        ? questionIndexOverride
+        : activeQuestionRef.current;
+
+      if (mode === "submit") {
+        if (
+          codingSubmittedRef.current[targetIndex] ||
+          autoSubmitStartedRef.current[targetIndex]
+        ) {
+          return codingSubmissionsRef.current[targetIndex] || null;
+        }
+      } else if (
+        codingRunning ||
+        isPaused ||
+        codingSubmittedRef.current[targetIndex]
+      ) {
+        return null;
+      }
+
+      const targetQuestion = questionsRef.current[targetIndex];
+      const targetLang =
+        codingLangsRef.current[targetIndex] || codingLanguage || "javascript";
+      const code = String(answersRef.current[targetIndex] || "");
+
+      if (!autoSubmitted && !code.trim()) {
+        setCodingError(
+          mode === "submit"
+            ? "Please write some code before submitting."
+            : "Please write some code before running."
+        );
+        return null;
+      }
+
+      if (mode === "submit") {
+        autoSubmitStartedRef.current[targetIndex] = true;
+        if (autoSubmitted) {
+          codingSubmittedRef.current = codingSubmittedRef.current.map((v, i) =>
+            i === targetIndex ? true : v
+          );
+          setCodingSubmittedByQuestion((prev) => {
+            const next = [...prev];
+            next[targetIndex] = true;
+            return next;
+          });
+        }
+      }
+
+      setCodingRunning(true);
+      setCodingAction(mode);
+      setCodingError("");
+      if (mode === "submit") {
+        setValidationError("");
+      }
+
+      // Clear stale test results before every new execution
+      setCodingSubmissions((prev) => {
+        const next = [...prev];
+        next[targetIndex] = null;
+        codingSubmissionsRef.current = next;
+        return next;
+      });
+      setSelectedTestCaseByQuestion((prev) => {
+        const next = [...prev];
+        next[targetIndex] = 0;
+        return next;
+      });
+      setCodingPanelTab("testcases");
+
+      try {
+        const res =
+          mode === "submit"
+            ? await submitCodingSolutionApi({
+                codingSessionId,
+                questionIndex: targetIndex,
+                questionId: targetQuestion?.id,
+                language: targetLang,
+                code,
+                autoSubmitted,
+                timeTakenSeconds: Number(timeTakenRef.current[targetIndex]) || 0,
+              })
+            : await runCodingTestCasesApi({
+                questionId: targetQuestion?.id,
+                language: targetLang,
+                code,
+                customInput: mode === "custom" ? customStdin : undefined,
+              });
+
+        setCodingSubmissions((prev) => {
+          const next = [...prev];
+          next[targetIndex] = res;
+          codingSubmissionsRef.current = next;
+          return next;
+        });
+        setSelectedTestCaseByQuestion((prev) => {
+          const next = [...prev];
+          next[targetIndex] = 0;
+          return next;
+        });
+        if (mode !== "submit") {
+          setCodingPanelTab("testcases");
+        }
+
+        if (mode === "submit") {
+          const updatedSubmitted = codingSubmittedRef.current.map((v, i) =>
+            i === targetIndex ? true : v
+          );
+          codingSubmittedRef.current = updatedSubmitted;
+          setCodingSubmittedByQuestion(updatedSubmitted);
+          setAutoAdvanceNotice(
+            autoSubmitted || res?.autoSubmitted
+              ? "Time is up! Your code has been automatically submitted."
+              : "Question Submitted Successfully"
+          );
+        }
+
+        return res;
+      } catch (err) {
+        if (mode === "submit" && !autoSubmitted && err.status !== 409 && err.status !== 403) {
+          autoSubmitStartedRef.current[targetIndex] = false;
+        }
+        if (err.status === 409 || err.status === 403) {
+          codingSubmittedRef.current = codingSubmittedRef.current.map((v, i) =>
+            i === targetIndex ? true : v
+          );
+          setCodingSubmittedByQuestion((prev) => {
+            const next = [...prev];
+            next[targetIndex] = true;
+            return next;
+          });
+        }
+        if (err.status === 401 && onAuthExpired) {
+          onAuthExpired();
+          return null;
+        }
+        setCodingError(
+          err.message ||
+            (mode === "submit"
+              ? "Failed to evaluate solution."
+              : "Code execution failed.")
+        );
+        return null;
+      } finally {
+        setCodingRunning(false);
+        setCodingAction(null);
+      }
+    },
+    [
+      codingLanguage,
+      codingRunning,
+      codingSessionId,
+      customStdin,
+      isCodingInterview,
+      isPaused,
+      onAuthExpired,
+      saving,
+    ]
+  );
+
   const handleAdvanceOrSubmit = useCallback(
-    async ({ autoTriggered = false } = {}) => {
+    async ({ autoTriggered = false, forceCompleteInterview = false } = {}) => {
       if (finished || saving || submittingRef.current) return;
       if (!autoTriggered && isPaused) return;
 
@@ -781,7 +1059,12 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
       });
       const effectiveCurrentAnswer = effectiveAnswers[qIndex] || "";
 
-      if (!autoTriggered && !effectiveCurrentAnswer.trim()) {
+      if (
+        !autoTriggered &&
+        !forceCompleteInterview &&
+        !effectiveCurrentAnswer.trim() &&
+        !(isCodingInterview && codingSubmittedRef.current[qIndex])
+      ) {
         setValidationError(
           interviewMode === "voice"
             ? "Please speak or type your answer before continuing."
@@ -790,12 +1073,27 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
         return;
       }
 
+      if (
+        isCodingInterview &&
+        !codingSubmittedRef.current[qIndex] &&
+        (autoTriggered || effectiveCurrentAnswer.trim())
+      ) {
+        const evaluated = await executeCodingSolution({
+          mode: "submit",
+          autoSubmitted: autoTriggered,
+          questionIndexOverride: qIndex,
+        });
+        if (!evaluated && !autoTriggered && !forceCompleteInterview) {
+          return;
+        }
+      }
+
       setValidationError("");
 
-      if (qIndex < totalQuestions - 1) {
+      if (!forceCompleteInterview && qIndex < totalQuestions - 1) {
         setAutoAdvanceNotice(
           autoTriggered
-            ? `Time expired on Question ${qIndex + 1}. Moved to Question ${
+            ? `Time expired on Question ${qIndex + 1}. Your latest code was submitted automatically. Moved to Question ${
                 qIndex + 2
               }.`
             : ""
@@ -809,11 +1107,13 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
       setAutoAdvanceNotice("");
 
       const capturedDurations = timeTakenRef.current;
+      const latestSubs = codingSubmissionsRef.current;
+      const latestAnswers = isCodingInterview ? answersRef.current : effectiveAnswers;
       const finalLocalResults = isCodingInterview
-        ? effectiveAnswers.map((code, index) => {
+        ? latestAnswers.map((code, index) => {
             const qObj = questionsRef.current[index] || {};
-            const sub = codingSubmissions[index];
-            const qLang = codingLanguageByQuestion[index] || codingLanguage;
+            const sub = latestSubs[index] || codingSubmissions[index];
+            const qLang = codingLangsRef.current[index] || codingLanguage;
             const passedTests = Number(sub?.passedCount) || 0;
             const totalTests =
               Number(sub?.totalCount) || Number(qObj.totalTestCasesCount) || 0;
@@ -872,6 +1172,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
           difficulty,
           interviewMode: isCodingInterview ? "coding" : interviewMode,
           codingLanguage: isCodingInterview ? codingLanguage : "",
+          codingSessionId: isCodingInterview ? codingSessionId : "",
           resumeRef: details?.resumePersonalization?.resumeId || null,
           resumeFileName: details?.resumePersonalization?.resumeFileName || "",
           questionTimeLimitSeconds: questionTimeLimit,
@@ -900,11 +1201,12 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     [
       answers,
       codingLanguage,
-      codingLanguageByQuestion,
+      codingSessionId,
       codingSubmissions,
       details?.resumePersonalization?.resumeFileName,
       details?.resumePersonalization?.resumeId,
       difficulty,
+      executeCodingSolution,
       finished,
       handleStopSpeaking,
       interviewMode,
@@ -923,6 +1225,63 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   );
 
   useEffect(() => {
+    codingTimeoutFnRef.current = async (expiredIdx, { overallExpired = false } = {}) => {
+      const isOverallTimeout =
+        overallExpired || overallRemainingRef.current <= 0;
+
+      if (isOverallTimeout) {
+        // Submit all remaining unsubmitted questions before completing the interview
+        for (let i = 0; i < totalQuestions; i += 1) {
+          if (!codingSubmittedRef.current[i]) {
+            await executeCodingSolution({
+              mode: "submit",
+              autoSubmitted: true,
+              questionIndexOverride: i,
+            });
+          }
+        }
+        await handleAdvanceOrSubmit({
+          autoTriggered: true,
+          forceCompleteInterview: true,
+        });
+        return;
+      }
+
+      if (!codingSubmittedRef.current[expiredIdx]) {
+        await executeCodingSolution({
+          mode: "submit",
+          autoSubmitted: true,
+          questionIndexOverride: expiredIdx,
+        });
+      }
+
+      const nextUnsubmitted = codingSubmittedRef.current.findIndex(
+        (submitted, idx) => !submitted && idx > expiredIdx
+      );
+      const anyUnsubmitted =
+        nextUnsubmitted !== -1
+          ? nextUnsubmitted
+          : codingSubmittedRef.current.findIndex((submitted) => !submitted);
+
+      if (anyUnsubmitted === -1) {
+        await handleAdvanceOrSubmit({
+          autoTriggered: true,
+          forceCompleteInterview: true,
+        });
+      } else {
+        setAutoAdvanceNotice(
+          `Time expired on Question ${
+            expiredIdx + 1
+          }. Your latest code was automatically submitted and locked. Moved to Question ${
+            anyUnsubmitted + 1
+          }.`
+        );
+        setCurrentQuestion(anyUnsubmitted);
+      }
+    };
+  }, [executeCodingSolution, handleAdvanceOrSubmit, totalQuestions]);
+
+  useEffect(() => {
     autoAdvanceFnRef.current = () => {
       handleAdvanceOrSubmit({ autoTriggered: true });
     };
@@ -933,7 +1292,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     expiredQuestionRef.current = -1;
   }, [currentQuestion]);
 
-  // Per-question 1s countdown & elapsed tracker; pauses cleanly when isPaused/saving/finished
+  // Per-question & overall interview 1s countdown; pauses cleanly when isPaused/saving/finished
   useEffect(() => {
     if (finished || isPaused || saving) {
       return undefined;
@@ -942,6 +1301,25 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     const interval = setInterval(() => {
       if (submittingRef.current) return;
       const idx = activeQuestionRef.current;
+
+      if (isCodingInterview) {
+        setOverallTimeRemaining((prev) => {
+          if (prev <= 0) return prev;
+          const nextOverall = Math.max(0, prev - 1);
+          overallRemainingRef.current = nextOverall;
+          if (nextOverall === 0 && !overallExpiredRef.current) {
+            overallExpiredRef.current = true;
+            setTimeout(() => {
+              codingTimeoutFnRef.current?.(idx, { overallExpired: true });
+            }, 0);
+          }
+          return nextOverall;
+        });
+      }
+
+      if (isCodingInterview && codingSubmittedRef.current[idx]) {
+        return;
+      }
 
       setTimeTakenByQuestion((prev) => {
         const next = [...prev];
@@ -960,7 +1338,13 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
         if (nextVal === 0 && expiredQuestionRef.current !== idx) {
           expiredQuestionRef.current = idx;
           setTimeout(() => {
-            autoAdvanceFnRef.current?.();
+            if (isCodingInterview) {
+              codingTimeoutFnRef.current?.(idx, {
+                overallExpired: overallRemainingRef.current <= 0,
+              });
+            } else {
+              autoAdvanceFnRef.current?.();
+            }
           }, 0);
         }
         return next;
@@ -968,9 +1352,71 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [finished, isPaused, questionTimeLimit, saving]);
+  }, [finished, isCodingInterview, isPaused, questionTimeLimit, saving]);
 
   const handleNext = () => handleAdvanceOrSubmit({ autoTriggered: false });
+
+  const findPrevUnsubmittedIndex = () => {
+    for (let i = currentQuestion - 1; i >= 0; i -= 1) {
+      if (!codingSubmittedByQuestion[i]) return i;
+    }
+    return -1;
+  };
+
+  const findNextUnsubmittedIndex = () => {
+    for (let i = currentQuestion + 1; i < totalQuestions; i += 1) {
+      if (!codingSubmittedByQuestion[i]) return i;
+    }
+    for (let i = 0; i < currentQuestion; i += 1) {
+      if (!codingSubmittedByQuestion[i]) return i;
+    }
+    return -1;
+  };
+
+  const handleCodingHeaderPrev = () => {
+    if (isPaused || saving || submittingRef.current) return;
+    const prevIdx = findPrevUnsubmittedIndex();
+    if (prevIdx === -1) return;
+    setValidationError("");
+    setAutoAdvanceNotice("");
+    setCodingError("");
+    setCurrentQuestion(prevIdx);
+  };
+
+  const handleCodingHeaderNext = () => {
+    if (isPaused || saving || submittingRef.current) return;
+    setValidationError("");
+    setAutoAdvanceNotice("");
+    setCodingError("");
+    const nextIdx = findNextUnsubmittedIndex();
+    if (nextIdx !== -1) {
+      setCurrentQuestion(nextIdx);
+    } else if (codingSubmittedByQuestion.every(Boolean)) {
+      handleAdvanceOrSubmit({
+        autoTriggered: true,
+        forceCompleteInterview: true,
+      });
+    }
+  };
+
+  const handleEndCodingTest = async () => {
+    if (saving || submittingRef.current) return;
+    if (isCodingInterview) {
+      for (let i = 0; i < totalQuestions; i += 1) {
+        if (!codingSubmittedRef.current[i] && String(answersRef.current[i] || "").trim()) {
+          await executeCodingSolution({
+            mode: "submit",
+            autoSubmitted: true,
+            questionIndexOverride: i,
+          });
+        }
+      }
+    }
+    handleAdvanceOrSubmit({
+      autoTriggered: true,
+      forceCompleteInterview: true,
+    });
+  };
 
   const handlePrevious = () => {
     if (isPaused || saving || submittingRef.current) return;
@@ -996,8 +1442,17 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
       setCodingLanguage(defaultLang);
       setCodingLanguageByQuestion(Array(totalQuestions).fill(defaultLang));
       setCodingSubmissions(Array(totalQuestions).fill(null));
+      setCodingSubmittedByQuestion(Array(totalQuestions).fill(false));
+      codingSubmissionsRef.current = Array(totalQuestions).fill(null);
+      codingSubmittedRef.current = Array(totalQuestions).fill(false);
+      autoSubmitStartedRef.current = Array(totalQuestions).fill(false);
       setSelectedTestCaseByQuestion(Array(totalQuestions).fill(0));
+      setCodingPanelTab("testcases");
+      setCodingLeftTab("problem");
       setAnswers(questions.map((q) => getFormattedStarter(q, defaultLang)));
+      setOverallTimeRemaining(totalQuestions * questionTimeLimit);
+      overallRemainingRef.current = totalQuestions * questionTimeLimit;
+      overallExpiredRef.current = false;
       setCodingRunning(false);
       setCodingAction(null);
       setCodingError("");
@@ -1026,7 +1481,15 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     : null;
 
   const handleCodingLanguageSwitch = (nextLang) => {
-    if (!isCodingInterview || isPaused || saving || codingRunning) return;
+    if (
+      !isCodingInterview ||
+      isPaused ||
+      saving ||
+      codingRunning ||
+      isCurrentCodingLocked
+    ) {
+      return;
+    }
     setCodingLanguage(nextLang);
     setCodingLanguageByQuestion((prev) => {
       const next = [...prev];
@@ -1049,11 +1512,12 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
       next[currentQuestion] = 0;
       return next;
     });
+    setCodingPanelTab("testcases");
     setCodingError("");
   };
 
   const handleCodeChange = (newCode) => {
-    if (isPaused || saving) return;
+    if (isPaused || saving || isCurrentCodingLocked) return;
     if (validationError) setValidationError("");
     if (codingError) setCodingError("");
     setAnswers((prev) => {
@@ -1064,7 +1528,15 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   };
 
   const handleResetCodingTemplate = () => {
-    if (!isCodingInterview || isPaused || saving || codingRunning) return;
+    if (
+      !isCodingInterview ||
+      isPaused ||
+      saving ||
+      codingRunning ||
+      isCurrentCodingLocked
+    ) {
+      return;
+    }
     const starter = getFormattedStarter(currentQuestionObj, activeCodingLang);
     handleCodeChange(starter);
     setCodingSubmissions((prev) => {
@@ -1077,80 +1549,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
       next[currentQuestion] = 0;
       return next;
     });
-  };
-
-  const executeCodingSolution = async ({ mode }) => {
-    if (!isCodingInterview || codingRunning || saving || isPaused) return;
-    const code = answers[currentQuestion] || "";
-    if (!code.trim()) {
-      setCodingError(
-        mode === "submit"
-          ? "Please write some code before submitting."
-          : "Please write some code before running."
-      );
-      return;
-    }
-
-    const targetIndex = currentQuestion;
-    setCodingRunning(true);
-    setCodingAction(mode);
-    setCodingError("");
-    if (mode === "submit") {
-      setValidationError("");
-    }
-
-    // Clear stale test results before every new execution
-    setCodingSubmissions((prev) => {
-      const next = [...prev];
-      next[targetIndex] = null;
-      return next;
-    });
-    setSelectedTestCaseByQuestion((prev) => {
-      const next = [...prev];
-      next[targetIndex] = 0;
-      return next;
-    });
-
-    try {
-      const res =
-        mode === "submit"
-          ? await submitCodingSolutionApi({
-              questionId: currentQuestionObj?.id,
-              language: activeCodingLang,
-              code,
-            })
-          : await runCodingTestCasesApi({
-              questionId: currentQuestionObj?.id,
-              language: activeCodingLang,
-              code,
-              customInput: mode === "custom" ? customStdin : undefined,
-            });
-
-      setCodingSubmissions((prev) => {
-        const next = [...prev];
-        next[targetIndex] = res;
-        return next;
-      });
-      setSelectedTestCaseByQuestion((prev) => {
-        const next = [...prev];
-        next[targetIndex] = 0;
-        return next;
-      });
-    } catch (err) {
-      if (err.status === 401 && onAuthExpired) {
-        onAuthExpired();
-        return;
-      }
-      setCodingError(
-        err.message ||
-          (mode === "submit"
-            ? "Failed to evaluate solution."
-            : "Code execution failed.")
-      );
-    } finally {
-      setCodingRunning(false);
-      setCodingAction(null);
-    }
+    setCodingPanelTab("testcases");
   };
 
   const handleRunCode = ({ useCustomInput = false } = {}) =>
@@ -1217,16 +1616,36 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
 
               <div>
                 <h3>{totalQuestions}</h3>
-                <p>Questions Answered</p>
+                <p>{isCodingInterview ? "Total Problems" : "Questions Answered"}</p>
               </div>
             </div>
+
+            {isCodingInterview && (
+              <>
+                <div className="result-stat">
+                  <CheckCircle2 size={23} />
+                  <div>
+                    <h3>{codingAggregateStats.passedTests}</h3>
+                    <p>Passed Test Cases</p>
+                  </div>
+                </div>
+
+                <div className="result-stat">
+                  <AlertCircle size={23} />
+                  <div>
+                    <h3>{codingAggregateStats.failedTests}</h3>
+                    <p>Failed Test Cases</p>
+                  </div>
+                </div>
+              </>
+            )}
 
             <div className="result-stat">
               <Target size={23} />
 
               <div>
                 <h3>{finalScore}%</h3>
-                <p>Average Score</p>
+                <p>{isCodingInterview ? "Final Score" : "Average Score"}</p>
               </div>
             </div>
 
@@ -1470,7 +1889,524 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     );
   }
 
-  // Interview Question Screen
+  // Coding Interview Three-Section LeetCode Assessment Interface
+  if (isCodingInterview && currentQuestionObj) {
+    const qDifficulty = currentQuestionObj.difficulty || difficulty || "Medium";
+    const diffClass = `diff-${String(qDifficulty).toLowerCase()}`;
+    const availableCodingHint =
+      currentQuestionObj.hint ||
+      currentQuestionObj.aiHint ||
+      activeCodingSubmission?.aiHint ||
+      "";
+
+    // Present up to 3 examples using problem examples plus visible sample test cases if needed
+    const displayExamples = [];
+    const seenExampleInputs = new Set();
+    for (const ex of currentQuestionObj.examples || []) {
+      if (displayExamples.length >= 3) break;
+      seenExampleInputs.add(String(ex?.input ?? ""));
+      displayExamples.push(ex);
+    }
+    for (const tc of currentQuestionObj.sampleTestCases || []) {
+      if (displayExamples.length >= 3) break;
+      if (!seenExampleInputs.has(String(tc?.input ?? ""))) {
+        seenExampleInputs.add(String(tc?.input ?? ""));
+        displayExamples.push({
+          input: tc.input,
+          output: tc.expectedOutput,
+          explanation: "",
+        });
+      }
+    }
+
+    const prevUnsubmittedIdx = findPrevUnsubmittedIndex();
+    const nextUnsubmittedIdx = findNextUnsubmittedIndex();
+
+    return (
+      <div className="interview-page coding-assessment-page">
+        <div className="coding-assessment-shell">
+          {/* 1. TOP HEADER */}
+          <header className="coding-ide-topbar">
+            <div className="coding-topbar-left">
+              <div className="coding-brand-chip">
+                <Brain size={19} />
+                <span>InterviewAI</span>
+              </div>
+
+              <button
+                type="button"
+                className="coding-exit-btn"
+                disabled={saving}
+                onClick={onBack}
+              >
+                <ArrowLeft size={15} />
+                <span>Exit Test</span>
+              </button>
+            </div>
+
+            <div className="coding-topbar-center">
+              <button
+                type="button"
+                className="coding-nav-pill-btn"
+                disabled={prevUnsubmittedIdx === -1 || saving || isPaused}
+                onClick={handleCodingHeaderPrev}
+                aria-label="Previous Unsubmitted Question"
+                title={
+                  prevUnsubmittedIdx === -1
+                    ? "Submitted questions are locked and cannot be revisited for editing"
+                    : "Go to previous unsubmitted question"
+                }
+              >
+                <ArrowLeft size={14} />
+                <span>Prev</span>
+              </button>
+
+              <span className="coding-question-counter">
+                Question {currentQuestion + 1} of {totalQuestions}
+              </span>
+
+              {isCurrentCodingLocked && (
+                <span className="coding-submitted-pill">
+                  <CheckCircle2 size={13} />
+                  <span>SUBMITTED</span>
+                </span>
+              )}
+
+              <button
+                type="button"
+                className="coding-nav-pill-btn"
+                disabled={saving || isPaused}
+                onClick={handleCodingHeaderNext}
+                aria-label="Next Question"
+              >
+                <span>
+                  {nextUnsubmittedIdx !== -1
+                    ? isCurrentCodingLocked
+                      ? "Next Question"
+                      : "Next"
+                    : "Finish"}
+                </span>
+                <ArrowRight size={14} />
+              </button>
+            </div>
+
+            <div className="coding-topbar-right">
+              <div
+                className={`question-timer-pill phase-${timerPhase}`}
+                role="timer"
+                aria-live="off"
+                title="Current Question Timer"
+              >
+                <Timer size={14} />
+                <span>{formatCountdown(currentTimeRemaining)}</span>
+                <small>
+                  {isCurrentCodingLocked
+                    ? "Submitted"
+                    : isPaused
+                    ? "Paused"
+                    : "Q Timer"}
+                </small>
+              </div>
+
+              {totalQuestions > 1 && (
+                <div
+                  className="coding-overall-timer-pill"
+                  title="Overall Assessment Time Remaining"
+                >
+                  <Clock size={13} />
+                  <span>{formatCountdown(overallTimeRemaining)}</span>
+                  <small>Total</small>
+                </div>
+              )}
+
+              <button
+                type="button"
+                className={`timer-pause-btn ${isPaused ? "paused" : ""}`}
+                disabled={saving || isCurrentCodingLocked}
+                onClick={handleTogglePause}
+              >
+                {isPaused ? <Play size={14} /> : <Pause size={14} />}
+                <span>{isPaused ? "Resume" : "Pause"}</span>
+              </button>
+
+              <button
+                type="button"
+                className="coding-end-test-btn"
+                disabled={saving || codingRunning}
+                onClick={handleEndCodingTest}
+              >
+                <Flag size={14} />
+                <span>{saving ? "Ending..." : "End Test"}</span>
+              </button>
+            </div>
+          </header>
+
+          {/* Status & Timer Notices */}
+          {(timerPhase === "warning" && !isPaused && !isCurrentCodingLocked) ||
+          isPaused ||
+          autoAdvanceNotice ||
+          validationError ||
+          saveError ? (
+            <div className="coding-notices-stack">
+              {timerPhase === "warning" &&
+                !isPaused &&
+                !isCurrentCodingLocked && (
+                  <div className="timer-warning-banner" role="status">
+                    <AlertTriangle size={16} />
+                    <span>
+                      Only <strong>{currentTimeRemaining}s</strong> remaining on
+                      this question. Your latest code will automatically submit
+                      at 00:00.
+                    </span>
+                  </div>
+                )}
+
+              {isPaused && (
+                <div className="timer-paused-banner" role="status">
+                  <Pause size={16} />
+                  <span>
+                    Assessment paused at{" "}
+                    <strong>{formatCountdown(currentTimeRemaining)}</strong>{" "}
+                    remaining. Click <strong>Resume</strong> to continue coding.
+                  </span>
+                </div>
+              )}
+
+              {autoAdvanceNotice && (
+                <div className="ai-notice-banner" role="status">
+                  <Clock size={16} />
+                  <span>{autoAdvanceNotice}</span>
+                </div>
+              )}
+
+              {(validationError || saveError) && (
+                <div className="interview-error-banner" role="alert">
+                  <AlertCircle size={16} />
+                  <span>{validationError || saveError}</span>
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          {/* 2. MAIN SPLIT WORKSPACE (Left Icon Rail + 40% Problem Panel | 60% Right Editor + Test Cases Below) */}
+          <div className="coding-split-workspace">
+            {/* Separate Vertical Icon Sidebar */}
+            <nav
+              className="coding-left-rail"
+              aria-label="Problem workspace sections"
+            >
+              <button
+                type="button"
+                className={`coding-rail-btn ${
+                  codingLeftTab === "problem" ? "active" : ""
+                }`}
+                onClick={() => setCodingLeftTab("problem")}
+                title="Problem Statement & Examples"
+              >
+                <FileText size={17} />
+                <span>Problem</span>
+              </button>
+
+              <button
+                type="button"
+                className={`coding-rail-btn ${
+                  codingLeftTab === "examples" ? "active" : ""
+                }`}
+                onClick={() => setCodingLeftTab("examples")}
+                title="Sample Cases"
+              >
+                <FlaskConical size={17} />
+                <span>Samples</span>
+              </button>
+
+              <button
+                type="button"
+                className={`coding-rail-btn ${
+                  codingLeftTab === "hints" ? "active" : ""
+                }`}
+                onClick={() => setCodingLeftTab("hints")}
+                title="Role, Resume Context & AI Hints"
+              >
+                <Lightbulb size={17} />
+                <span>Hints</span>
+              </button>
+            </nav>
+
+            {/* LEFT PANEL (~40% width, independently scrollable) */}
+            <aside
+              className="coding-left-panel"
+              aria-label="Coding Problem Details"
+            >
+              <div className="coding-left-panel-tabs">
+                <button
+                  type="button"
+                  className={codingLeftTab === "problem" ? "active" : ""}
+                  onClick={() => setCodingLeftTab("problem")}
+                >
+                  <FileText size={14} />
+                  <span>Problem</span>
+                </button>
+                <button
+                  type="button"
+                  className={codingLeftTab === "examples" ? "active" : ""}
+                  onClick={() => setCodingLeftTab("examples")}
+                >
+                  <FlaskConical size={14} />
+                  <span>Examples ({displayExamples.length})</span>
+                </button>
+                <button
+                  type="button"
+                  className={codingLeftTab === "hints" ? "active" : ""}
+                  onClick={() => setCodingLeftTab("hints")}
+                >
+                  <Lightbulb size={14} />
+                  <span>Hints &amp; Role Context</span>
+                </button>
+              </div>
+
+              <div className="coding-left-panel-scroll">
+                <div className="coding-problem-header">
+                  <h2>
+                    {currentQuestion + 1}.{" "}
+                    {currentQuestionObj.title ||
+                      `Coding Problem ${currentQuestion + 1}`}
+                  </h2>
+                  <div className="coding-header-badges">
+                    <span className={`coding-diff-badge ${diffClass}`}>
+                      {qDifficulty}
+                    </span>
+                    {currentTopic && (
+                      <span className="coding-topic-badge">{currentTopic}</span>
+                    )}
+                    {currentQuestionObj.resumeBased && (
+                      <span className="coding-resume-badge">
+                        <Sparkles size={11} />
+                        Resume Matched
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {codingLeftTab === "problem" && (
+                  <div className="coding-problem-body">
+                    <p className="coding-problem-statement">
+                      {getQuestionText(currentQuestionObj)}
+                    </p>
+
+                    {displayExamples.length > 0 && (
+                      <div className="coding-examples-vertical">
+                        {displayExamples.map((ex, exIdx) => (
+                          <div className="coding-example-card" key={exIdx}>
+                            <span className="coding-example-label">
+                              Example {exIdx + 1}
+                            </span>
+                            <div>
+                              <small>Input:</small>
+                              <pre>{ex.input}</pre>
+                            </div>
+                            <div>
+                              <small>Output:</small>
+                              <pre>{ex.output}</pre>
+                            </div>
+                            {ex.explanation && (
+                              <p className="coding-example-exp">
+                                {ex.explanation}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {currentQuestionObj.constraints?.length > 0 && (
+                      <div className="coding-constraints-box">
+                        <strong>Constraints</strong>
+                        <ul>
+                          {currentQuestionObj.constraints.map((c, cIdx) => (
+                            <li key={cIdx}>{c}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {codingLeftTab === "examples" && (
+                  <div className="coding-problem-body">
+                    {displayExamples.length > 0 ? (
+                      <div className="coding-examples-vertical">
+                        {displayExamples.map((ex, exIdx) => (
+                          <div className="coding-example-card" key={exIdx}>
+                            <span className="coding-example-label">
+                              Example {exIdx + 1}
+                            </span>
+                            <div>
+                              <small>Input:</small>
+                              <pre>{ex.input}</pre>
+                            </div>
+                            <div>
+                              <small>Expected Output:</small>
+                              <pre>{ex.output}</pre>
+                            </div>
+                            {ex.explanation && (
+                              <p className="coding-example-exp">
+                                {ex.explanation}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="coding-muted-note">
+                        Use the Test Cases panel below the editor to inspect
+                        sample inputs and expected outputs.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {codingLeftTab === "hints" && (
+                  <div className="coding-problem-body">
+                    {details?.codingNotice && (
+                      <div className="coding-hint-section-card">
+                        <strong>Personalization Context</strong>
+                        <p>{details.codingNotice}</p>
+                      </div>
+                    )}
+
+                    {availableCodingHint ? (
+                      <div className="coding-hint-section-card">
+                        <strong>AI Hint</strong>
+                        <p>{availableCodingHint}</p>
+                      </div>
+                    ) : (
+                      <div className="coding-hint-section-card">
+                        <strong>Assessment Strategy</strong>
+                        <p>
+                          Target Role: <strong>{role}</strong> • Topic:{" "}
+                          <strong>{currentTopic || "Problem Solving"}</strong>.
+                          Read from standard input (stdin), print exact trimmed
+                          stdout lines, test edge cases using Run Code, then
+                          click Submit Code to evaluate all 10 test cases.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </aside>
+
+            {/* 3. RIGHT PANEL (~60% width: Code Editor Top + Test Cases Panel Directly Below) */}
+            <section
+              className="coding-right-panel"
+              aria-label="Code Editor and Test Cases"
+            >
+              <CodeEditor
+                value={currentAnswer}
+                onChange={handleCodeChange}
+                language={activeCodingLang}
+                onLanguageChange={handleCodingLanguageSwitch}
+                disabled={saving || isPaused || isCurrentCodingLocked}
+                running={codingRunning}
+                runningAction={codingAction}
+                isSubmittedLocked={isCurrentCodingLocked}
+                onReset={handleResetCodingTemplate}
+                onRun={() => handleRunCode({ useCustomInput: false })}
+                onSubmit={handleSubmitCodingSolution}
+              />
+
+              {codingError && (
+                <div className="interview-error-banner" role="alert">
+                  <AlertCircle size={16} />
+                  <span>{codingError}</span>
+                </div>
+              )}
+
+              {/* Submit Confirmation Card OR Interactive Test Cases & Output Panel below editor */}
+              {isCurrentCodingLocked ? (
+                <section
+                  className="coding-submitted-card"
+                  role="status"
+                  aria-label="Question submission confirmation"
+                >
+                  <div className="coding-submitted-card-head">
+                    <CheckCircle2 size={22} className="verdict-pass" />
+                    <div>
+                      <strong>
+                        {activeCodingSubmission?.autoSubmitted
+                          ? "Time is up! Your code has been automatically submitted."
+                          : "Question Submitted Successfully"}
+                      </strong>
+                      <span>
+                        Status: <strong>SUBMITTED</strong> • Permanently locked
+                        and saved to your account.
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="coding-submitted-actions">
+                    {nextUnsubmittedIdx !== -1 ? (
+                      <button
+                        type="button"
+                        className="next-btn"
+                        disabled={saving || isPaused}
+                        onClick={handleCodingHeaderNext}
+                      >
+                        <span>Next Question</span>
+                        <ArrowRight size={16} />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="coding-end-test-btn"
+                        disabled={saving || codingRunning}
+                        onClick={handleEndCodingTest}
+                      >
+                        <CheckCircle2 size={15} />
+                        <span>
+                          {saving
+                            ? "Finalizing Interview..."
+                            : "View Final Interview Results"}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </section>
+              ) : (
+                <CodingResultsPanel
+                  submission={activeCodingSubmission}
+                  sampleTestCases={currentQuestionObj.sampleTestCases || []}
+                  totalTestCasesCount={
+                    currentQuestionObj.totalTestCasesCount || 10
+                  }
+                  running={codingRunning}
+                  runningAction={codingAction || "run"}
+                  activeTab={codingPanelTab}
+                  onTabChange={setCodingPanelTab}
+                  selectedCaseIndex={
+                    selectedTestCaseByQuestion[currentQuestion] ?? 0
+                  }
+                  onSelectCase={(idx) =>
+                    setSelectedTestCaseByQuestion((prev) => {
+                      const next = [...prev];
+                      next[currentQuestion] = idx;
+                      return next;
+                    })
+                  }
+                  customStdin={customStdin}
+                  onCustomStdinChange={setCustomStdin}
+                  onRunCustomInput={() => handleRunCode({ useCustomInput: true })}
+                  disabled={saving || isPaused || isCurrentCodingLocked}
+                />
+              )}
+            </section>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Interview Question Screen (Text / Voice Mode)
   return (
     <div className="interview-page">
       <div className="interview-container">
@@ -1543,7 +2479,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                   <button
                     key={lang.id}
                     type="button"
-                    disabled={saving || isPaused || codingRunning}
+                    disabled={saving || isPaused || codingRunning || isCurrentCodingLocked}
                     className={`mode-pill-btn ${
                       activeCodingLang === lang.id ? "active" : ""
                     }`}
@@ -1587,7 +2523,9 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                 <Timer size={15} />
                 <span>{formatCountdown(currentTimeRemaining)}</span>
                 <small>
-                  {isPaused
+                  {isCurrentCodingLocked
+                    ? "Submitted"
+                    : isPaused
                     ? "Paused"
                     : timerPhase === "warning"
                     ? "Hurry"
@@ -1598,7 +2536,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
               <button
                 type="button"
                 className={`timer-pause-btn ${isPaused ? "paused" : ""}`}
-                disabled={saving}
+                disabled={saving || isCurrentCodingLocked}
                 onClick={handleTogglePause}
               >
                 {isPaused ? <Play size={15} /> : <Pause size={15} />}
@@ -1763,7 +2701,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                 value={currentAnswer}
                 onChange={handleCodeChange}
                 language={activeCodingLang}
-                disabled={saving || isPaused}
+                disabled={saving || isPaused || isCurrentCodingLocked}
                 onReset={handleResetCodingTemplate}
               />
 
@@ -1775,7 +2713,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                   id="custom-stdin-input"
                   rows={2}
                   value={customStdin}
-                  disabled={saving || isPaused || codingRunning}
+                  disabled={saving || isPaused || codingRunning || isCurrentCodingLocked}
                   onChange={(e) => setCustomStdin(e.target.value)}
                   placeholder="Leave blank to run against built-in sample test cases..."
                 />
@@ -1785,7 +2723,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                 <button
                   type="button"
                   className="coding-run-btn"
-                  disabled={codingRunning || saving || isPaused}
+                  disabled={codingRunning || saving || isPaused || isCurrentCodingLocked}
                   onClick={() => handleRunCode({ useCustomInput: false })}
                 >
                   {codingRunning && codingAction === "run" ? (
@@ -1804,7 +2742,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                   <button
                     type="button"
                     className="coding-run-btn"
-                    disabled={codingRunning || saving || isPaused}
+                    disabled={codingRunning || saving || isPaused || isCurrentCodingLocked}
                     onClick={() => handleRunCode({ useCustomInput: true })}
                   >
                     {codingRunning && codingAction === "custom" ? (
@@ -1823,7 +2761,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                 <button
                   type="button"
                   className="coding-submit-btn"
-                  disabled={codingRunning || saving || isPaused}
+                  disabled={codingRunning || saving || isPaused || isCurrentCodingLocked}
                   onClick={handleSubmitCodingSolution}
                 >
                   {codingRunning && codingAction === "submit" ? (
@@ -1832,7 +2770,9 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                     <CheckCircle2 size={15} />
                   )}
                   <span>
-                    {codingRunning && codingAction === "submit"
+                    {isCurrentCodingLocked
+                      ? "Submitted & Locked"
+                      : codingRunning && codingAction === "submit"
                       ? "Evaluating..."
                       : "Submit Code"}
                   </span>

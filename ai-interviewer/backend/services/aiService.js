@@ -487,7 +487,7 @@ Strict Personalization & Progression Rules:
    - "question": clear problem statement specifying exact stdin input format and stdout output format
    - "constraints": array of 2-3 constraint strings
    - "examples": array of 2 objects { "input": "...", "output": "...", "explanation": "..." }
-   - "testCases": array of 4 objects { "input": "...", "expectedOutput": "...", "isHidden": false|true } (first 2 visible isHidden:false, last 2 isHidden:true; all expectedOutput values must be exact trimmed stdout lines)
+   - "testCases": array of 10 distinct objects { "input": "...", "expectedOutput": "...", "isHidden": false|true } covering normal, boundary, and edge cases (Test Cases 1-3 visible with isHidden:false, Test Cases 4-10 hidden with isHidden:true; each expectedOutput must be an exact trimmed stdout value)
    - "starterCode": object with keys "javascript", "python", "java", "cpp" containing properly formatted multi-line compiling stdin/stdout boilerplate with real newline breaks and indentation (Java class must be "public class Main").
 
 Return ONLY valid JSON:
@@ -523,22 +523,30 @@ Return ONLY valid JSON:
   for (const raw of result.questions.slice(0, questionCount)) {
     const title = String(raw?.title || "").trim();
     const statement = String(raw?.question || "").trim();
-    const testCases = Array.isArray(raw?.testCases)
-      ? raw.testCases
-          .filter(
-            (tc) =>
-              tc &&
-              typeof tc.expectedOutput === "string" &&
-              tc.expectedOutput.trim().length > 0
-          )
-          .map((tc, idx) => ({
-            input: String(tc.input ?? ""),
-            expectedOutput: String(tc.expectedOutput).trim(),
-            isHidden: Boolean(tc.isHidden ?? idx >= 2),
-          }))
-      : [];
+    const rawCases = Array.isArray(raw?.testCases) ? raw.testCases : [];
+    const seenInputs = new Set();
+    const testCases = [];
+    for (const tc of rawCases) {
+      if (
+        !tc ||
+        typeof tc.expectedOutput !== "string" ||
+        !tc.expectedOutput.trim()
+      ) {
+        continue;
+      }
+      const inp = String(tc.input ?? "");
+      if (seenInputs.has(inp)) continue;
+      seenInputs.add(inp);
+      const idx = testCases.length;
+      testCases.push({
+        input: inp,
+        expectedOutput: String(tc.expectedOutput).trim(),
+        isHidden: Boolean(tc.isHidden ?? idx >= 3),
+      });
+      if (testCases.length >= 10) break;
+    }
 
-    if (!title || !statement || testCases.length < 2) {
+    if (!title || !statement || testCases.length < 4) {
       continue;
     }
 

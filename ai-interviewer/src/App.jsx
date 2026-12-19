@@ -25,6 +25,8 @@ import {
   signupApi,
   loginApi,
   getMeApi,
+  getActiveCodingSessionApi,
+  exitCodingSessionApi,
 } from "./utils/api";
 
 const PROTECTED_PATHS = ["/dashboard", "/setup", "/interview"];
@@ -123,6 +125,33 @@ function App() {
     setAuthPage("login");
   }, [resetProtectedViews]);
 
+  const restoreActiveCodingSession = useCallback(async () => {
+    try {
+      const data = await getActiveCodingSessionApi();
+      if (data?.active && data?.session?.questionList?.length > 0) {
+        const s = data.session;
+        setInterviewDetails({
+          ...(s.config || {}),
+          type: "Coding",
+          interviewMode: "coding",
+          questionList: s.questionList,
+          questionStates: s.questionStates || [],
+          initialQuestionIndex: s.initialQuestionIndex ?? 0,
+          resumePersonalization: s.resumePersonalization || null,
+          codingNotice: s.notice || "",
+          source: s.resumePersonalization?.resumeUsed ? "resume" : "standard",
+        });
+        setShowDashboard(false);
+        setShowSetup(false);
+        setShowInterview(true);
+        return true;
+      }
+    } catch {
+      // Ignore if no active coding session
+    }
+    return false;
+  }, []);
+
   // VERIFY JWT TOKEN ON PAGE LOAD / REFRESH
   useEffect(() => {
     if (
@@ -141,11 +170,12 @@ function App() {
     let active = true;
 
     getMeApi()
-      .then((data) => {
+      .then(async (data) => {
         if (!active) return;
 
         setUser(data.user);
         setAuthSession(token, data.user);
+        await restoreActiveCodingSession();
       })
       .catch(() => {
         if (!active) return;
@@ -161,7 +191,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, [handleUnauthorizedRedirect]);
+  }, [handleUnauthorizedRedirect, restoreActiveCodingSession]);
 
   // PREVENT PROTECTED URL ACCESS VIA BROWSER HISTORY NAVIGATION
   useEffect(() => {
@@ -358,7 +388,10 @@ function App() {
       });
 
       setAuthPage(null);
-      navigateToDashboard();
+      const resumed = await restoreActiveCodingSession();
+      if (!resumed) {
+        navigateToDashboard();
+      }
     } catch (error) {
       setAuthError(
         error.message || "Authentication failed. Please try again."
@@ -396,16 +429,28 @@ function App() {
       return;
     }
 
+    if (typeof window !== "undefined" && window.location.pathname !== "/interview") {
+      window.history.pushState(null, "", "/interview");
+    }
+
     setInterviewDetails(details);
     setShowSetup(false);
     setShowInterview(true);
   };
 
-  // BACK TO SETUP
-  const handleBackToSetup = () => {
+  // BACK TO SETUP (EXIT ACTIVE TEST)
+  const handleBackToSetup = async () => {
     if (!user || !getAuthToken()) {
       handleUnauthorizedRedirect();
       return;
+    }
+
+    if (interviewDetails?.codingSessionId) {
+      try {
+        await exitCodingSessionApi(interviewDetails.codingSessionId);
+      } catch {
+        // Non-fatal
+      }
     }
 
     setShowInterview(false);

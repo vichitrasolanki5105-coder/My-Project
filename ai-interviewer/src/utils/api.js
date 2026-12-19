@@ -212,6 +212,8 @@ export function setupCodingInterviewApi({
   questions,
   questionTimeLimitSeconds = 300,
   useResume = true,
+  resumeId,
+  uploadId,
 }) {
   return apiRequest("/coding/setup", {
     method: "POST",
@@ -222,7 +224,21 @@ export function setupCodingInterviewApi({
       questions,
       questionTimeLimitSeconds,
       useResume,
+      resumeId,
+      uploadId,
     },
+    auth: true,
+  });
+}
+
+export function startCodingQuestionApi({
+  codingSessionId,
+  questionIndex,
+  questionId,
+}) {
+  return apiRequest("/coding/question-start", {
+    method: "POST",
+    body: { codingSessionId, questionIndex, questionId },
     auth: true,
   });
 }
@@ -240,10 +256,50 @@ export function runCodingTestCasesApi({
   });
 }
 
-export function submitCodingSolutionApi({ questionId, language, code }) {
+export function submitCodingSolutionApi({
+  codingSessionId,
+  questionIndex,
+  questionId,
+  language,
+  code,
+  autoSubmitted = false,
+  timeTakenSeconds = 0,
+}) {
   return apiRequest("/coding/submit", {
     method: "POST",
-    body: { questionId, language, code },
+    body: {
+      codingSessionId,
+      questionIndex,
+      questionId,
+      language,
+      code,
+      autoSubmitted,
+      timeTakenSeconds,
+    },
     auth: true,
   });
+}
+
+export function getActiveCodingSessionApi() {
+  return apiRequest("/coding/session/active", {
+    method: "GET",
+    auth: true,
+  });
+}
+
+export function getCodingSessionByIdApi(sessionId) {
+  return apiRequest(`/coding/session/${encodeURIComponent(sessionId)}`, {
+    method: "GET",
+    auth: true,
+  });
+}
+
+export function exitCodingSessionApi(sessionId) {
+  return apiRequest(
+    `/coding/session/${encodeURIComponent(sessionId)}/exit`,
+    {
+      method: "POST",
+      auth: true,
+    }
+  );
 }

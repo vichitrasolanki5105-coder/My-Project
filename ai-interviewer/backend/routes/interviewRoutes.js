@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const router = express.Router();
 
 const Interview = require("../models/Interview");
+const CodingSession = require("../models/CodingSession");
 const { protect } = require("../middleware/authMiddleware");
 const { getQuestionsForSetup } = require("../data/questionBank");
 
@@ -63,6 +64,7 @@ router.post("/", protect, async (req, res) => {
       difficulty,
       interviewMode,
       codingLanguage,
+      codingSessionId,
       resumeRef,
       resumeFileName,
       questionTimeLimitSeconds,
@@ -102,32 +104,74 @@ router.post("/", protect, async (req, res) => {
       1
     );
 
+    let sessionDoc = null;
+    if (normalizedMode === "coding" && codingSessionId) {
+      sessionDoc = await CodingSession.findOne({
+        sessionId: String(codingSessionId),
+        user: req.user._id,
+      });
+    }
+
     const safeResponses = Array.isArray(responses)
-      ? responses.map((item) => {
-          const submittedCode = String(item.submittedCode || "");
+      ? responses.map((item, idx) => {
+          const lockedSlot = sessionDoc?.questions?.[idx]?.locked
+            ? sessionDoc.questions[idx]
+            : null;
+          const submittedCode = String(
+            lockedSlot?.submittedCode ?? item.submittedCode ?? ""
+          );
           const answerText = String(item.answer || submittedCode || "");
           return {
-            question: String(item.question || ""),
-            questionTitle: String(item.questionTitle || ""),
-            topic: String(item.topic || ""),
-            difficulty: String(item.difficulty || ""),
+            question: String(item.question || lockedSlot?.question || ""),
+            questionTitle: String(item.questionTitle || lockedSlot?.title || ""),
+            topic: String(item.topic || lockedSlot?.topic || ""),
+            difficulty: String(item.difficulty || lockedSlot?.difficulty || ""),
             answer: answerText,
-            language: String(item.language || ""),
+            language: String(lockedSlot?.language || item.language || ""),
             submittedCode,
-            executionStatus: String(item.executionStatus || ""),
-            compilationError: String(item.compilationError || ""),
-            passedTests: Number.isFinite(Number(item.passedTests))
-              ? Math.max(0, Math.round(Number(item.passedTests)))
+            executionStatus: String(
+              lockedSlot?.executionStatus || item.executionStatus || ""
+            ),
+            compilationError: String(
+              lockedSlot?.compilationError || item.compilationError || ""
+            ),
+            passedTests: Number.isFinite(
+              Number(lockedSlot ? lockedSlot.passedCount : item.passedTests)
+            )
+              ? Math.max(
+                  0,
+                  Math.round(
+                    Number(lockedSlot ? lockedSlot.passedCount : item.passedTests)
+                  )
+                )
               : 0,
-            totalTests: Number.isFinite(Number(item.totalTests))
-              ? Math.max(0, Math.round(Number(item.totalTests)))
+            totalTests: Number.isFinite(
+              Number(lockedSlot ? lockedSlot.totalCount : item.totalTests)
+            )
+              ? Math.max(
+                  0,
+                  Math.round(
+                    Number(lockedSlot ? lockedSlot.totalCount : item.totalTests)
+                  )
+                )
               : 0,
-            testResults: Array.isArray(item.testResults)
-              ? item.testResults.slice(0, 20)
+            testResults: Array.isArray(
+              lockedSlot?.results?.length ? lockedSlot.results : item.testResults
+            )
+              ? (lockedSlot?.results?.length
+                  ? lockedSlot.results
+                  : item.testResults
+                ).slice(0, 20)
               : [],
             timeComplexity: String(item.timeComplexity || ""),
             spaceComplexity: String(item.spaceComplexity || ""),
-            score: Math.min(Math.max(Number(item.score) || 0, 0), 100),
+            score: Math.min(
+              Math.max(
+                Number(lockedSlot ? lockedSlot.score : item.score) || 0,
+                0
+              ),
+              100
+            ),
             wordCount:
               Number(item.wordCount) ||
               answerText.trim().split(/\s+/).filter(Boolean).length,
@@ -179,6 +223,12 @@ router.post("/", protect, async (req, res) => {
       date: date ? new Date(date) : new Date(),
     });
 
+    if (sessionDoc) {
+      sessionDoc.completed = true;
+      sessionDoc.completedInterviewId = interview._id;
+      await sessionDoc.save();
+    }
+
     // Generate AI feedback after saving the interview
     try {
       const aiResult = await generateInterviewFeedback({
@@ -188,20 +238,14 @@ router.post("/", protect, async (req, res) => {
         responses: safeResponses,
       });
 
-      // Save AI-generated feedback in MongoDB
-      interview.score = aiResult.overallScore;
-
-      interview.performance =
-        aiResult.overallScore >= 80
-          ? "Excellent"
-          : aiResult.overallScore >= 60
-          ? "Good"
-          : aiResult.overallScore >= 40
-          ? "Average"
-          : "Keep Practicing";
-
-      interview.responses = aiResult.responses.map((item, idx) => ({
+      // Preserve authoritative test-case scores for Coding interviews while saving AI feedback & complexities
+      const isCodingMode = normalizedMode === "coding";
+      const codingResponses = aiResult.responses.map((item, idx) => ({
         ...item,
+        score:
+          isCodingMode && (safeResponses[idx]?.totalTests || 0) > 0
+            ? safeResponses[idx].score
+            : item.score,
         questionTitle: safeResponses[idx]?.questionTitle || "",
         topic: safeResponses[idx]?.topic || "",
         difficulty: safeResponses[idx]?.difficulty || "",
@@ -219,8 +263,30 @@ router.post("/", protect, async (req, res) => {
         timeTakenSeconds: safeResponses[idx]?.timeTakenSeconds || 0,
       }));
 
+      const finalOverallScore = isCodingMode
+        ? codingResponses.length > 0
+          ? Math.round(
+              codingResponses.reduce((sum, r) => sum + (Number(r.score) || 0), 0) /
+                codingResponses.length
+            )
+          : numericScore
+        : aiResult.overallScore;
+
+      interview.score = finalOverallScore;
+
+      interview.performance =
+        finalOverallScore >= 80
+          ? "Excellent"
+          : finalOverallScore >= 60
+          ? "Good"
+          : finalOverallScore >= 40
+          ? "Average"
+          : "Keep Practicing";
+
+      interview.responses = codingResponses;
+
       interview.aiFeedback = {
-        overallScore: aiResult.overallScore,
+        overallScore: finalOverallScore,
         summary: aiResult.summary || "",
         strengths: aiResult.strengths || [],
         weaknesses: aiResult.weaknesses || [],

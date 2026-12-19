@@ -305,6 +305,7 @@ async function evaluateCodingSubmission({
         score: 0,
         executionStatus: "Compilation Error",
         compilationError,
+        sampleOutput: "",
         results,
       };
     }
@@ -351,6 +352,9 @@ async function evaluateCodingSubmission({
       ? firstFailure.statusDescription || "Runtime Error"
       : firstFailure?.statusDescription || "Wrong Answer";
 
+  const primarySampleResult =
+    results.find((r) => !r.isHidden) || results[0] || null;
+
   return {
     language: normalizeLanguage(language),
     passed: allPassed,
@@ -359,6 +363,7 @@ async function evaluateCodingSubmission({
     score,
     executionStatus,
     compilationError: "",
+    sampleOutput: primarySampleResult ? primarySampleResult.actualOutput || "" : "",
     results,
   };
 }
