@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const express = require("express");
+const mongoose = require("mongoose");
 const router = express.Router();
 
 const Interview = require("../models/Interview");
@@ -9,6 +10,7 @@ const { protect } = require("../middleware/authMiddleware");
 const {
   CODING_LANGUAGES,
   normalizeLanguage,
+  extractResumeSignals,
   getCodingQuestionById,
   sanitizeCodingQuestionForClient,
   getCodingQuestionsForSetup,
@@ -56,17 +58,38 @@ router.post("/setup", protect, async (req, res) => {
       ? Math.min(Math.max(Math.round(parsedTimeLimit), 30), 600)
       : 300;
 
-    // Fetch latest uploaded resume & prior asked coding titles to prevent repetition
-    const [latestResume, pastCodingInterviews] = await Promise.all([
-      useResume
-        ? Resume.findOne({ user: req.user._id }).sort({ updatedAt: -1 }).lean()
-        : Promise.resolve(null),
-      Interview.find({ user: req.user._id, type: "Coding" })
-        .sort({ createdAt: -1 })
-        .limit(10)
-        .select("responses.questionTitle responses.question")
-        .lean(),
-    ]);
+    // Fetch candidate's latest uploaded resume (or explicitly selected resumeId) & prior coding titles
+    const requestedResumeId =
+      useResume &&
+      req.body?.resumeId &&
+      mongoose.Types.ObjectId.isValid(String(req.body.resumeId))
+        ? String(req.body.resumeId)
+        : null;
+
+    const [requestedResume, latestFallbackResume, pastCodingInterviews] =
+      await Promise.all([
+        requestedResumeId
+          ? Resume.findOne({ _id: requestedResumeId, user: req.user._id }).lean()
+          : Promise.resolve(null),
+        useResume
+          ? Resume.findOne({ user: req.user._id }).sort({ updatedAt: -1 }).lean()
+          : Promise.resolve(null),
+        Interview.find({ user: req.user._id, type: "Coding" })
+          .sort({ createdAt: -1 })
+          .limit(10)
+          .select("responses.questionTitle responses.question")
+          .lean(),
+      ]);
+
+    const latestResume = requestedResume || latestFallbackResume || null;
+    const resumeSignals = latestResume
+      ? extractResumeSignals({
+          resumeText: latestResume.extractedText || "",
+          resumeSkills: latestResume.skills || [],
+          resumeProjects: latestResume.projects || [],
+          resumeExperience: latestResume.experience || [],
+        })
+      : { skills: [], projects: [], experience: [], hasResume: false };
 
     const excludedTitles = [];
     for (const past of pastCodingInterviews) {
@@ -89,8 +112,9 @@ router.post("/setup", protect, async (req, res) => {
           language,
           totalQuestions,
           resumeText: latestResume?.extractedText || "",
-          resumeSkills: latestResume?.skills || [],
-          resumeProjects: latestResume?.projects || [],
+          resumeSkills: resumeSignals.skills,
+          resumeProjects: resumeSignals.projects,
+          resumeExperience: resumeSignals.experience,
           excludedTitles,
         });
 
@@ -122,25 +146,49 @@ router.post("/setup", protect, async (req, res) => {
         generatedWithAI = true;
       } catch (aiErr) {
         console.warn(
-          "[Coding Setup] AI challenge generation fell back to curated bank:",
+          "[Coding Setup] AI challenge generation fell back to role+resume bank:",
           aiErr?.message || aiErr
         );
       }
     }
 
-    if (questionList.length === 0) {
-      questionList = getCodingQuestionsForSetup({
+    if (questionList.length < totalQuestions) {
+      const remaining = totalQuestions - questionList.length;
+      const usedTitles = questionList.map((q) => q.title).filter(Boolean);
+      const fallbackQuestions = getCodingQuestionsForSetup({
         role,
         difficulty,
-        totalQuestions,
-        resumeSkills: latestResume?.skills || [],
-        excludedTitles,
+        language,
+        totalQuestions: remaining,
+        resumeText: latestResume?.extractedText || "",
+        resumeSkills: resumeSignals.skills,
+        resumeProjects: resumeSignals.projects,
+        resumeExperience: resumeSignals.experience,
+        excludedTitles: [...excludedTitles, ...usedTitles],
       });
+      questionList = [...questionList, ...fallbackQuestions];
     }
 
+    const questionMatchedSkills = Array.from(
+      new Set(
+        questionList.flatMap((q) =>
+          Array.isArray(q.matchedSkills) ? q.matchedSkills : []
+        )
+      )
+    );
+    const effectiveSkillsMatched =
+      questionMatchedSkills.length > 0
+        ? questionMatchedSkills
+        : resumeSignals.skills;
+
+    const topSkillsSummary =
+      effectiveSkillsMatched.length > 0
+        ? ` (${effectiveSkillsMatched.slice(0, 4).join(", ")})`
+        : "";
+
     const notice = latestResume
-      ? `Personalized using your latest resume (${latestResume.fileName}) and ${role} role requirements.`
-      : `No uploaded resume found. Generated coding challenges tailored for ${role}.`;
+      ? `Personalized using your latest resume (${latestResume.fileName}) and ${role} role${topSkillsSummary}.`
+      : `No uploaded resume found. Generated coding challenges strictly tailored for ${role}.`;
 
     return res.json({
       config: {
@@ -158,8 +206,8 @@ router.post("/setup", protect, async (req, res) => {
         resumeUsed: Boolean(latestResume),
         resumeId: latestResume?._id || null,
         resumeFileName: latestResume?.fileName || "",
-        skillsMatched: latestResume?.skills || [],
-        projectsMatched: latestResume?.projects || [],
+        skillsMatched: effectiveSkillsMatched,
+        projectsMatched: resumeSignals.projects,
       },
       notice,
       supportedLanguages: CODING_LANGUAGES,

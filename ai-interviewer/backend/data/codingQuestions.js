@@ -1232,6 +1232,877 @@ int main() {
 }`,
     },
   },
+  // ================= ROLE & TECH-STACK SPECIFIC CHALLENGES =================
+  {
+    id: "react-state-cart-reconciler",
+    title: "Frontend State Action Cart Reconciler",
+    difficulty: "Medium",
+    topic: "Frontend State Management & Reducer Logic",
+    roles: ["Frontend Developer", "Full Stack Developer"],
+    skills: [
+      "React",
+      "Redux",
+      "Next.js",
+      "JavaScript",
+      "TypeScript",
+      "HTML",
+      "CSS",
+    ],
+    question:
+      "Simulate a Redux/React shopping cart state reducer processing n dispatched actions: ADD <id> <price> <qty>, INC <id> <delta>, or REMOVE <id>. If an item's quantity becomes <= 0, remove it from state. After applying all actions in order, print two space-separated integers: the number of distinct active items and the total cart price.",
+    constraints: [
+      "1 <= n <= 10^4",
+      "If ADD targets an existing id, overwrite its price and add qty",
+    ],
+    examples: [
+      {
+        input: "3\nADD 1 50 2\nADD 2 30 1\nINC 1 1",
+        output: "2 180",
+        explanation: "Item 1 has qty 3 (150) and Item 2 has qty 1 (30).",
+      },
+      {
+        input: "4\nADD 10 25 2\nADD 20 10 5\nREMOVE 10\nINC 20 -2",
+        output: "1 30",
+        explanation: "Item 10 is removed; Item 20 remains with qty 3 (30).",
+      },
+    ],
+    testCases: [
+      {
+        input: "3\nADD 1 50 2\nADD 2 30 1\nINC 1 1",
+        expectedOutput: "2 180",
+        isHidden: false,
+      },
+      {
+        input: "4\nADD 10 25 2\nADD 20 10 5\nREMOVE 10\nINC 20 -2",
+        expectedOutput: "1 30",
+        isHidden: false,
+      },
+      {
+        input: "3\nADD 5 100 1\nINC 5 -1\nADD 6 40 2",
+        expectedOutput: "1 80",
+        isHidden: true,
+      },
+      {
+        input: "2\nADD 1 15 2\nREMOVE 1",
+        expectedOutput: "0 0",
+        isHidden: true,
+      },
+    ],
+    starterCode: {
+      javascript: `const fs = require("fs");
+const lines = fs.readFileSync(0, "utf8").trim().split(/\\r?\\n/);
+const n = Number(lines[0] || 0);
+const actions = lines.slice(1, 1 + n).map((line) => line.trim().split(/\\s+/));
+
+function reconcileCart(actions) {
+  // Implement immutable reducer state updates
+  return "0 0";
+}
+
+console.log(reconcileCart(actions));`,
+      python: `import sys
+
+lines = sys.stdin.read().strip().splitlines()
+n = int(lines[0]) if lines else 0
+actions = [line.split() for line in lines[1:1 + n]]
+
+def reconcile_cart(actions):
+    # Implement state reducer updates
+    return "0 0"
+
+print(reconcile_cart(actions))`,
+      java: `import java.util.*;
+
+public class Main {
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        if (!sc.hasNextInt()) return;
+        int n = sc.nextInt();
+        Map<Integer, int[]> cart = new HashMap<>();
+        for (int i = 0; i < n; i++) {
+            String op = sc.next();
+            int id = sc.nextInt();
+            if ("ADD".equals(op)) {
+                int price = sc.nextInt();
+                int qty = sc.nextInt();
+                int prevQty = cart.containsKey(id) ? cart.get(id)[1] : 0;
+                if (prevQty + qty > 0) cart.put(id, new int[]{price, prevQty + qty});
+                else cart.remove(id);
+            } else if ("INC".equals(op)) {
+                int delta = sc.nextInt();
+                if (cart.containsKey(id)) {
+                    int[] item = cart.get(id);
+                    item[1] += delta;
+                    if (item[1] <= 0) cart.remove(id);
+                }
+            } else if ("REMOVE".equals(op)) {
+                cart.remove(id);
+            }
+        }
+        long total = 0;
+        for (int[] item : cart.values()) total += (long) item[0] * item[1];
+        System.out.println(cart.size() + " " + total);
+    }
+}`,
+      cpp: `#include <iostream>
+#include <string>
+#include <unordered_map>
+#include <utility>
+using namespace std;
+
+int main() {
+    int n;
+    if (!(cin >> n)) return 0;
+    unordered_map<int, pair<long long, long long>> cart;
+    for (int i = 0; i < n; ++i) {
+        string op;
+        int id;
+        cin >> op >> id;
+        if (op == "ADD") {
+            long long price, qty;
+            cin >> price >> qty;
+            long long nextQty = (cart.count(id) ? cart[id].second : 0) + qty;
+            if (nextQty > 0) cart[id] = {price, nextQty};
+            else cart.erase(id);
+        } else if (op == "INC") {
+            long long delta;
+            cin >> delta;
+            if (cart.count(id)) {
+                cart[id].second += delta;
+                if (cart[id].second <= 0) cart.erase(id);
+            }
+        } else if (op == "REMOVE") {
+            cart.erase(id);
+        }
+    }
+    long long total = 0;
+    for (const auto& kv : cart) total += kv.second.first * kv.second.second;
+    cout << cart.size() << " " << total << endl;
+    return 0;
+}`,
+    },
+  },
+  {
+    id: "css-specificity-selector-ranker",
+    title: "CSS Selector Specificity Resolver",
+    difficulty: "Easy",
+    topic: "HTML & CSS Engine Specificity",
+    roles: ["Frontend Developer", "Full Stack Developer"],
+    skills: ["HTML", "CSS", "Tailwind CSS", "Bootstrap", "JavaScript", "React"],
+    question:
+      "Given two CSS selector lines (line 1 = Selector 1, line 2 = Selector 2), compute each selector's (ID count, Class count, Element tag count) specificity tuple. Each token may contain an optional element tag name, #ids, and .classes. Print 1 if Selector 1 has strictly higher specificity, or 2 if Selector 2 wins (including ties, where the later rule takes precedence).",
+    constraints: [
+      "Tokens contain alphanumeric names with '#' for IDs and '.' for classes",
+      "Line 1 = selector 1, Line 2 = selector 2",
+    ],
+    examples: [
+      {
+        input: "#header .btn\ndiv ul li a",
+        output: "1",
+        explanation: "(1, 1, 0) beats (0, 0, 4).",
+      },
+      {
+        input: ".card .title\n.card h2.title",
+        output: "2",
+        explanation: "(0, 2, 1) beats (0, 2, 0).",
+      },
+    ],
+    testCases: [
+      { input: "#header .btn\ndiv ul li a", expectedOutput: "1", isHidden: false },
+      { input: ".card .title\n.card h2.title", expectedOutput: "2", isHidden: false },
+      { input: "button.primary\nform .submit", expectedOutput: "2", isHidden: true },
+      {
+        input: "#app #sidebar\n#app .menu .item span",
+        expectedOutput: "1",
+        isHidden: true,
+      },
+    ],
+    starterCode: {
+      javascript: `const fs = require("fs");
+const lines = fs.readFileSync(0, "utf8").trim().split(/\\r?\\n/);
+
+function compareSpecificity(sel1, sel2) {
+  // Parse (#id, .class, tag) counts and return 1 or 2
+  return 1;
+}
+
+console.log(compareSpecificity(lines[0] || "", lines[1] || ""));`,
+      python: `import sys
+
+lines = sys.stdin.read().strip().splitlines()
+
+def compare_specificity(sel1, sel2):
+    # Parse (#id, .class, tag) tuples and return 1 or 2
+    return 1
+
+print(compare_specificity(lines[0] if lines else "", lines[1] if len(lines) > 1 else ""))`,
+      java: `import java.util.*;
+
+public class Main {
+    static int[] score(String sel) {
+        int ids = 0, cls = 0, tags = 0;
+        for (String tok : sel.trim().split("\\\\s+")) {
+            if (tok.isEmpty()) continue;
+            if (!tok.startsWith("#") && !tok.startsWith(".")) tags++;
+            for (int i = 0; i < tok.length(); i++) {
+                if (tok.charAt(i) == '#') ids++;
+                else if (tok.charAt(i) == '.') cls++;
+            }
+        }
+        return new int[]{ids, cls, tags};
+    }
+
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        String s1 = sc.hasNextLine() ? sc.nextLine() : "";
+        String s2 = sc.hasNextLine() ? sc.nextLine() : "";
+        int[] a = score(s1), b = score(s2);
+        for (int i = 0; i < 3; i++) {
+            if (a[i] != b[i]) {
+                System.out.println(a[i] > b[i] ? 1 : 2);
+                return;
+            }
+        }
+        System.out.println(2);
+    }
+}`,
+      cpp: `#include <iostream>
+#include <sstream>
+#include <string>
+#include <array>
+using namespace std;
+
+array<int, 3> score(const string& sel) {
+    istringstream iss(sel);
+    string tok;
+    int ids = 0, cls = 0, tags = 0;
+    while (iss >> tok) {
+        if (!tok.empty() && tok[0] != '#' && tok[0] != '.') tags++;
+        for (char c : tok) {
+            if (c == '#') ids++;
+            else if (c == '.') cls++;
+        }
+    }
+    return {ids, cls, tags};
+}
+
+int main() {
+    string s1, s2;
+    getline(cin, s1);
+    getline(cin, s2);
+    auto a = score(s1), b = score(s2);
+    cout << (a > b ? 1 : 2) << endl;
+    return 0;
+}`,
+    },
+  },
+  {
+    id: "api-rate-limiter-window",
+    title: "Sliding Window API Rate Limiter",
+    difficulty: "Medium",
+    topic: "Backend APIs & Rate Limiting",
+    roles: [
+      "Backend Developer",
+      "Full Stack Developer",
+      "Java Developer",
+      "Python Developer",
+    ],
+    skills: [
+      "Node.js",
+      "Express",
+      "REST API",
+      "Redis",
+      "Spring Boot",
+      "FastAPI",
+      "Django",
+      "Flask",
+    ],
+    question:
+      "Design a backend API rate limiter allowing at most k accepted requests within any sliding window of length W seconds. Two requests at timestamps prevT and currT belong to the same window if currT - prevT < W. Given n non-decreasing request timestamps, evaluate each request in order and print space-separated ALLOW or BLOCK decisions (blocked requests do not count toward the quota).",
+    constraints: [
+      "1 <= n <= 10^4",
+      "Line 1 = n k W, Line 2 = n non-decreasing integer timestamps",
+    ],
+    examples: [
+      {
+        input: "4 2 10\n1 2 5 11",
+        output: "ALLOW ALLOW BLOCK ALLOW",
+        explanation: "At t=5, [1,2] already filled k=2; at t=11, t=1 expires (11-1=10 >= 10).",
+      },
+      {
+        input: "4 1 5\n1 3 6 10",
+        output: "ALLOW BLOCK ALLOW BLOCK",
+        explanation: "Only 1 request allowed per 5-second sliding window.",
+      },
+    ],
+    testCases: [
+      { input: "4 2 10\n1 2 5 11", expectedOutput: "ALLOW ALLOW BLOCK ALLOW", isHidden: false },
+      { input: "4 1 5\n1 3 6 10", expectedOutput: "ALLOW BLOCK ALLOW BLOCK", isHidden: false },
+      {
+        input: "5 3 4\n2 2 2 2 6",
+        expectedOutput: "ALLOW ALLOW ALLOW BLOCK ALLOW",
+        isHidden: true,
+      },
+      {
+        input: "4 2 1\n5 5 5 6",
+        expectedOutput: "ALLOW ALLOW BLOCK ALLOW",
+        isHidden: true,
+      },
+    ],
+    starterCode: {
+      javascript: `const fs = require("fs");
+const tokens = fs.readFileSync(0, "utf8").trim().split(/\\s+/).map(Number);
+const [n, k, w] = tokens;
+const timestamps = tokens.slice(3, 3 + n);
+
+function rateLimitDecisions(timestamps, k, w) {
+  // Implement sliding window queue rate limiter
+  return [];
+}
+
+console.log(rateLimitDecisions(timestamps, k, w).join(" "));`,
+      python: `import sys
+from collections import deque
+
+data = list(map(int, sys.stdin.read().strip().split()))
+n, k, w = data[0], data[1], data[2]
+timestamps = data[3:3 + n]
+
+def rate_limit_decisions(timestamps, k, w):
+    # Implement sliding window deque rate limiter
+    return []
+
+print(" ".join(rate_limit_decisions(timestamps, k, w)))`,
+      java: `import java.util.*;
+
+public class Main {
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        if (!sc.hasNextInt()) return;
+        int n = sc.nextInt(), k = sc.nextInt(), w = sc.nextInt();
+        Deque<Integer> q = new ArrayDeque<>();
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < n; i++) {
+            int t = sc.nextInt();
+            while (!q.isEmpty() && t - q.peekFirst() >= w) q.pollFirst();
+            if (i > 0) out.append(' ');
+            if (q.size() < k) {
+                q.addLast(t);
+                out.append("ALLOW");
+            } else {
+                out.append("BLOCK");
+            }
+        }
+        System.out.println(out.toString());
+    }
+}`,
+      cpp: `#include <iostream>
+#include <deque>
+using namespace std;
+
+int main() {
+    int n, k, w;
+    if (!(cin >> n >> k >> w)) return 0;
+    deque<int> q;
+    for (int i = 0; i < n; ++i) {
+        int t;
+        cin >> t;
+        while (!q.empty() && t - q.front() >= w) q.pop_front();
+        if (i > 0) cout << ' ';
+        if ((int)q.size() < k) {
+            q.push_back(t);
+            cout << "ALLOW";
+        } else {
+            cout << "BLOCK";
+        }
+    }
+    cout << endl;
+    return 0;
+}`,
+    },
+  },
+  {
+    id: "sql-group-revenue-aggregator",
+    title: "Database Group-By Revenue Aggregator",
+    difficulty: "Easy",
+    topic: "SQL & MongoDB Aggregation Pipelines",
+    roles: [
+      "Backend Developer",
+      "Full Stack Developer",
+      "Data Scientist",
+      "Python Developer",
+    ],
+    skills: [
+      "SQL",
+      "PostgreSQL",
+      "MySQL",
+      "MongoDB",
+      "Node.js",
+      "Express",
+      "Pandas",
+    ],
+    question:
+      "Replicate a SQL GROUP BY / MongoDB $group aggregation query on n transaction rows (<category> <amount>). Aggregate total revenue per category and print '<topCategory> <totalRevenue>' for the category with the highest total revenue (break ties by lexicographically smallest category name).",
+    constraints: [
+      "1 <= n <= 10^4",
+      "Line 1 = n, next n lines contain category string and integer amount",
+    ],
+    examples: [
+      {
+        input: "4\nbooks 120\ntech 500\nbooks 450\ntech 100",
+        output: "tech 600",
+        explanation: "tech sums to 600 while books sums to 570.",
+      },
+      {
+        input: "3\ncloud 200\napi 200\ndb 150",
+        output: "api 200",
+        explanation: "api and cloud tie at 200; 'api' wins alphabetically.",
+      },
+    ],
+    testCases: [
+      {
+        input: "4\nbooks 120\ntech 500\nbooks 450\ntech 100",
+        expectedOutput: "tech 600",
+        isHidden: false,
+      },
+      {
+        input: "3\ncloud 200\napi 200\ndb 150",
+        expectedOutput: "api 200",
+        isHidden: false,
+      },
+      {
+        input: "3\nsaas 900\nsaas 100\nai 950",
+        expectedOutput: "saas 1000",
+        isHidden: true,
+      },
+      { input: "1\nmobile 75", expectedOutput: "mobile 75", isHidden: true },
+    ],
+    starterCode: {
+      javascript: `const fs = require("fs");
+const lines = fs.readFileSync(0, "utf8").trim().split(/\\r?\\n/);
+const n = Number(lines[0] || 0);
+const rows = lines.slice(1, 1 + n).map((line) => {
+  const [cat, amt] = line.trim().split(/\\s+/);
+  return { cat, amt: Number(amt) };
+});
+
+function topRevenueCategory(rows) {
+  // Aggregate revenue per category
+  return "";
+}
+
+console.log(topRevenueCategory(rows));`,
+      python: `import sys
+
+lines = sys.stdin.read().strip().splitlines()
+n = int(lines[0]) if lines else 0
+rows = []
+for line in lines[1:1 + n]:
+    cat, amt = line.split()
+    rows.append((cat, int(amt)))
+
+def top_revenue_category(rows):
+    # Aggregate revenue per category
+    return ""
+
+print(top_revenue_category(rows))`,
+      java: `import java.util.*;
+
+public class Main {
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        if (!sc.hasNextInt()) return;
+        int n = sc.nextInt();
+        Map<String, Long> totals = new HashMap<>();
+        for (int i = 0; i < n; i++) {
+            String cat = sc.next();
+            long amt = sc.nextLong();
+            totals.put(cat, totals.getOrDefault(cat, 0L) + amt);
+        }
+        String bestCat = "";
+        long bestAmt = Long.MIN_VALUE;
+        for (Map.Entry<String, Long> e : totals.entrySet()) {
+            if (e.getValue() > bestAmt || (e.getValue() == bestAmt && e.getKey().compareTo(bestCat) < 0)) {
+                bestCat = e.getKey();
+                bestAmt = e.getValue();
+            }
+        }
+        System.out.println(bestCat + " " + bestAmt);
+    }
+}`,
+      cpp: `#include <iostream>
+#include <map>
+#include <string>
+using namespace std;
+
+int main() {
+    int n;
+    if (!(cin >> n)) return 0;
+    map<string, long long> totals;
+    for (int i = 0; i < n; ++i) {
+        string cat;
+        long long amt;
+        cin >> cat >> amt;
+        totals[cat] += amt;
+    }
+    string bestCat;
+    long long bestAmt = -1;
+    for (const auto& kv : totals) {
+        if (bestCat.empty() || kv.second > bestAmt) {
+            bestCat = kv.first;
+            bestAmt = kv.second;
+        }
+    }
+    cout << bestCat << " " << bestAmt << endl;
+    return 0;
+}`,
+    },
+  },
+  {
+    id: "java-oop-task-scheduler",
+    title: "OOP Priority Task Dispatch Queue",
+    difficulty: "Medium",
+    topic: "OOP Comparators & Priority Queue Scheduling",
+    roles: ["Java Developer", "Backend Developer"],
+    skills: [
+      "Java",
+      "OOP",
+      "Spring Boot",
+      "Spring",
+      "Data Structures",
+      "Algorithms",
+    ],
+    question:
+      "Given n job objects (<taskId> <priority>), schedule them using a custom priority comparator: dispatch higher priority first, breaking ties by smaller numeric taskId first. Print the dispatched taskIds separated by spaces.",
+    constraints: [
+      "1 <= n <= 10^4",
+      "Line 1 = n, next n lines contain taskId and priority integers",
+    ],
+    examples: [
+      {
+        input: "3\n101 2\n102 5\n103 5",
+        output: "102 103 101",
+        explanation: "Priority 5 tasks precede priority 2; 102 < 103.",
+      },
+      {
+        input: "4\n40 1\n10 3\n30 2\n20 3",
+        output: "10 20 30 40",
+        explanation: "Sorted by priority descending then taskId ascending.",
+      },
+    ],
+    testCases: [
+      { input: "3\n101 2\n102 5\n103 5", expectedOutput: "102 103 101", isHidden: false },
+      { input: "4\n40 1\n10 3\n30 2\n20 3", expectedOutput: "10 20 30 40", isHidden: false },
+      { input: "3\n5 10\n2 10\n9 10", expectedOutput: "2 5 9", isHidden: true },
+      { input: "2\n7 1\n3 9", expectedOutput: "3 7", isHidden: true },
+    ],
+    starterCode: {
+      javascript: `const fs = require("fs");
+const tokens = fs.readFileSync(0, "utf8").trim().split(/\\s+/).map(Number);
+const n = tokens[0] || 0;
+const tasks = [];
+for (let i = 0; i < n; i++) {
+  tasks.push({ id: tokens[1 + i * 2], priority: tokens[2 + i * 2] });
+}
+
+function scheduleTasks(tasks) {
+  // Sort using custom comparator
+  return [];
+}
+
+console.log(scheduleTasks(tasks).join(" "));`,
+      python: `import sys
+
+data = list(map(int, sys.stdin.read().strip().split()))
+n = data[0] if data else 0
+tasks = [(data[1 + 2 * i], data[2 + 2 * i]) for i in range(n)]
+
+def schedule_tasks(tasks):
+    # Sort by (-priority, task_id)
+    return []
+
+print(" ".join(map(str, schedule_tasks(tasks))))`,
+      java: `import java.util.*;
+
+public class Main {
+    static class Task {
+        int id, priority;
+        Task(int id, int priority) {
+            this.id = id;
+            this.priority = priority;
+        }
+    }
+
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        if (!sc.hasNextInt()) return;
+        int n = sc.nextInt();
+        List<Task> tasks = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            tasks.add(new Task(sc.nextInt(), sc.nextInt()));
+        }
+        tasks.sort((a, b) -> a.priority != b.priority
+            ? Integer.compare(b.priority, a.priority)
+            : Integer.compare(a.id, b.id));
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < tasks.size(); i++) {
+            if (i > 0) sb.append(' ');
+            sb.append(tasks.get(i).id);
+        }
+        System.out.println(sb.toString());
+    }
+}`,
+      cpp: `#include <iostream>
+#include <vector>
+#include <algorithm>
+using namespace std;
+
+int main() {
+    int n;
+    if (!(cin >> n)) return 0;
+    vector<pair<int, int>> tasks(n);
+    for (int i = 0; i < n; ++i) cin >> tasks[i].first >> tasks[i].second;
+    sort(tasks.begin(), tasks.end(), [](const auto& a, const auto& b) {
+        if (a.second != b.second) return a.second > b.second;
+        return a.first < b.first;
+    });
+    for (int i = 0; i < n; ++i) {
+        if (i > 0) cout << ' ';
+        cout << tasks[i].first;
+    }
+    cout << endl;
+    return 0;
+}`,
+    },
+  },
+  {
+    id: "ml-feature-standardization",
+    title: "ML Z-Score Feature Standardizer",
+    difficulty: "Easy",
+    topic: "ML Preprocessing & Feature Scaling",
+    roles: ["Machine Learning Engineer", "Data Scientist", "Python Developer"],
+    skills: [
+      "Python",
+      "NumPy",
+      "Pandas",
+      "Scikit-learn",
+      "PyTorch",
+      "TensorFlow",
+      "Machine Learning",
+    ],
+    question:
+      "Implement standard z-score feature normalization z_i = (x_i - mean) / std over n numeric feature values using population standard deviation (divide variance by n). If std is 0, output 0.00 for every value. Print all normalized values space-separated rounded to 2 decimal places.",
+    constraints: [
+      "1 <= n <= 10^4",
+      "Line 1 = n, Line 2 = n space-separated numbers",
+    ],
+    examples: [
+      {
+        input: "3\n10 20 30",
+        output: "-1.22 0.00 1.22",
+        explanation: "Mean is 20, population std is ~8.165.",
+      },
+      {
+        input: "4\n2 2 4 4",
+        output: "-1.00 -1.00 1.00 1.00",
+        explanation: "Mean is 3 and population std is 1.",
+      },
+    ],
+    testCases: [
+      { input: "3\n10 20 30", expectedOutput: "-1.22 0.00 1.22", isHidden: false },
+      { input: "4\n2 2 4 4", expectedOutput: "-1.00 -1.00 1.00 1.00", isHidden: false },
+      { input: "3\n5 5 5", expectedOutput: "0.00 0.00 0.00", isHidden: true },
+      { input: "2\n0 4", expectedOutput: "-1.00 1.00", isHidden: true },
+    ],
+    starterCode: {
+      javascript: `const fs = require("fs");
+const tokens = fs.readFileSync(0, "utf8").trim().split(/\\s+/).map(Number);
+const n = tokens[0] || 0;
+const values = tokens.slice(1, 1 + n);
+
+function standardize(values) {
+  // Compute mean and population std
+  return values.map(() => "0.00");
+}
+
+console.log(standardize(values).join(" "));`,
+      python: `import sys
+import math
+
+data = list(map(float, sys.stdin.read().strip().split()))
+n = int(data[0]) if data else 0
+values = data[1:1 + n]
+
+def standardize(values):
+    # Compute mean and population std
+    return ["0.00" for _ in values]
+
+print(" ".join(standardize(values)))`,
+      java: `import java.util.*;
+
+public class Main {
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        if (!sc.hasNextInt()) return;
+        int n = sc.nextInt();
+        double[] arr = new double[n];
+        double sum = 0;
+        for (int i = 0; i < n; i++) {
+            arr[i] = sc.nextDouble();
+            sum += arr[i];
+        }
+        double mean = sum / n;
+        double var = 0;
+        for (double x : arr) var += (x - mean) * (x - mean);
+        double std = Math.sqrt(var / n);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < n; i++) {
+            if (i > 0) sb.append(' ');
+            double z = std == 0 ? 0.0 : (arr[i] - mean) / std;
+            if (Math.abs(z) < 0.005) z = 0.0;
+            sb.append(String.format(Locale.US, "%.2f", z));
+        }
+        System.out.println(sb.toString());
+    }
+}`,
+      cpp: `#include <iostream>
+#include <vector>
+#include <cmath>
+#include <iomanip>
+using namespace std;
+
+int main() {
+    int n;
+    if (!(cin >> n)) return 0;
+    vector<double> arr(n);
+    double sum = 0;
+    for (int i = 0; i < n; ++i) {
+        cin >> arr[i];
+        sum += arr[i];
+    }
+    double mean = sum / n, var = 0;
+    for (double x : arr) var += (x - mean) * (x - mean);
+    double stdv = sqrt(var / n);
+    cout << fixed << setprecision(2);
+    for (int i = 0; i < n; ++i) {
+        if (i > 0) cout << ' ';
+        double z = stdv == 0 ? 0.0 : (arr[i] - mean) / stdv;
+        if (fabs(z) < 0.005) z = 0.0;
+        cout << z;
+    }
+    cout << endl;
+    return 0;
+}`,
+    },
+  },
+  {
+    id: "ml-confusion-matrix-f1",
+    title: "Classification F1-Score Metric Pipeline",
+    difficulty: "Hard",
+    topic: "ML Evaluation Metrics & Confusion Matrix",
+    roles: ["Data Scientist", "Machine Learning Engineer", "Python Developer"],
+    skills: [
+      "Machine Learning",
+      "Deep Learning",
+      "Scikit-learn",
+      "PyTorch",
+      "TensorFlow",
+      "Pandas",
+      "Python",
+    ],
+    question:
+      "Given ground-truth binary labels y_true and model predictions y_pred (0 or 1), compute the confusion matrix counts TP, FP, and FN, and print the binary F1-score = TP / (TP + 0.5 * (FP + FN)) rounded to 2 decimal places (print 0.00 when TP == 0).",
+    constraints: [
+      "1 <= n <= 10^4",
+      "Line 1 = n, Line 2 = n labels for y_true, Line 3 = n labels for y_pred",
+    ],
+    examples: [
+      {
+        input: "4\n1 0 1 1\n1 1 1 0",
+        output: "0.67",
+        explanation: "TP=2, FP=1, FN=1 => F1 = 2 / 3 = 0.67.",
+      },
+      {
+        input: "4\n1 1 0 0\n1 1 0 0",
+        output: "1.00",
+        explanation: "All positive predictions match ground truth.",
+      },
+    ],
+    testCases: [
+      { input: "4\n1 0 1 1\n1 1 1 0", expectedOutput: "0.67", isHidden: false },
+      { input: "4\n1 1 0 0\n1 1 0 0", expectedOutput: "1.00", isHidden: false },
+      { input: "3\n0 0 0\n1 1 0", expectedOutput: "0.00", isHidden: true },
+      { input: "5\n1 1 1 0 0\n1 1 0 0 0", expectedOutput: "0.80", isHidden: true },
+    ],
+    starterCode: {
+      javascript: `const fs = require("fs");
+const tokens = fs.readFileSync(0, "utf8").trim().split(/\\s+/).map(Number);
+const n = tokens[0] || 0;
+const yTrue = tokens.slice(1, 1 + n);
+const yPred = tokens.slice(1 + n, 1 + 2 * n);
+
+function computeF1(yTrue, yPred) {
+  // Compute TP, FP, FN and F1 score
+  return "0.00";
+}
+
+console.log(computeF1(yTrue, yPred));`,
+      python: `import sys
+
+data = list(map(int, sys.stdin.read().strip().split()))
+n = data[0] if data else 0
+y_true = data[1:1 + n]
+y_pred = data[1 + n:1 + 2 * n]
+
+def compute_f1(y_true, y_pred):
+    # Compute TP, FP, FN and F1 score
+    return "0.00"
+
+print(compute_f1(y_true, y_pred))`,
+      java: `import java.util.*;
+
+public class Main {
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        if (!sc.hasNextInt()) return;
+        int n = sc.nextInt();
+        int[] yt = new int[n];
+        for (int i = 0; i < n; i++) yt[i] = sc.nextInt();
+        int tp = 0, fp = 0, fn = 0;
+        for (int i = 0; i < n; i++) {
+            int yp = sc.nextInt();
+            if (yt[i] == 1 && yp == 1) tp++;
+            else if (yt[i] == 0 && yp == 1) fp++;
+            else if (yt[i] == 1 && yp == 0) fn++;
+        }
+        double f1 = tp == 0 ? 0.0 : (double) tp / (tp + 0.5 * (fp + fn));
+        System.out.printf(Locale.US, "%.2f%n", f1);
+    }
+}`,
+      cpp: `#include <iostream>
+#include <vector>
+#include <iomanip>
+using namespace std;
+
+int main() {
+    int n;
+    if (!(cin >> n)) return 0;
+    vector<int> yt(n);
+    for (int i = 0; i < n; ++i) cin >> yt[i];
+    int tp = 0, fp = 0, fn = 0;
+    for (int i = 0; i < n; ++i) {
+        int yp;
+        cin >> yp;
+        if (yt[i] == 1 && yp == 1) tp++;
+        else if (yt[i] == 0 && yp == 1) fp++;
+        else if (yt[i] == 1 && yp == 0) fn++;
+    }
+    double f1 = tp == 0 ? 0.0 : (double)tp / (tp + 0.5 * (fp + fn));
+    cout << fixed << setprecision(2) << f1 << endl;
+    return 0;
+}`,
+    },
+  },
 ];
 
 const DEFAULT_STARTER_CODE = {
@@ -1424,6 +2295,107 @@ function getCodingQuestionById(id) {
   return CODING_QUESTIONS.find((q) => q.id === id) || null;
 }
 
+const TECH_SIGNAL_VOCAB = [
+  "JavaScript",
+  "TypeScript",
+  "Python",
+  "Java",
+  "C++",
+  "C#",
+  "Go",
+  "Rust",
+  "React",
+  "Next.js",
+  "Redux",
+  "Angular",
+  "Vue",
+  "Node.js",
+  "Express",
+  "FastAPI",
+  "Django",
+  "Flask",
+  "Spring Boot",
+  "Spring",
+  "MongoDB",
+  "PostgreSQL",
+  "MySQL",
+  "Redis",
+  "SQL",
+  "GraphQL",
+  "REST API",
+  "HTML",
+  "CSS",
+  "Tailwind CSS",
+  "Bootstrap",
+  "Machine Learning",
+  "Deep Learning",
+  "NumPy",
+  "Pandas",
+  "Scikit-learn",
+  "TensorFlow",
+  "PyTorch",
+  "Data Structures",
+  "Algorithms",
+  "OOP",
+  "Docker",
+  "Kubernetes",
+];
+
+function escapeSkillRegex(value) {
+  return String(value || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function textContainsSkill(text, skill) {
+  const escaped = escapeSkillRegex(String(skill || "").toLowerCase());
+  if (!escaped) return false;
+  return new RegExp(`(^|[^a-z0-9_+#.])${escaped}($|[^a-z0-9_+#.])`, "i").test(
+    String(text || "")
+  );
+}
+
+/**
+ * Combines explicit resume skills, projects, experience lines, and raw text
+ * so Coding Interview personalization works reliably even on partial PDF parses.
+ */
+function extractResumeSignals({
+  resumeText = "",
+  resumeSkills = [],
+  resumeProjects = [],
+  resumeExperience = [],
+} = {}) {
+  const corpus = [
+    String(resumeText || ""),
+    ...(Array.isArray(resumeProjects) ? resumeProjects : []),
+    ...(Array.isArray(resumeExperience) ? resumeExperience : []),
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const skillMap = new Map();
+  for (const s of Array.isArray(resumeSkills) ? resumeSkills : []) {
+    const cleaned = String(s || "").trim();
+    if (cleaned) skillMap.set(cleaned.toLowerCase(), cleaned);
+  }
+  for (const kw of TECH_SIGNAL_VOCAB) {
+    if (textContainsSkill(corpus, kw) && !skillMap.has(kw.toLowerCase())) {
+      skillMap.set(kw.toLowerCase(), kw);
+    }
+  }
+
+  return {
+    skills: Array.from(skillMap.values()),
+    projects: (Array.isArray(resumeProjects) ? resumeProjects : [])
+      .map((p) => String(p || "").trim())
+      .filter(Boolean),
+    experience: (Array.isArray(resumeExperience) ? resumeExperience : [])
+      .map((e) => String(e || "").trim())
+      .filter(Boolean),
+    hasResume: Boolean(
+      corpus.trim() || (Array.isArray(resumeSkills) && resumeSkills.length > 0)
+    ),
+  };
+}
+
 function sanitizeCodingQuestionForClient(question) {
   const rawStarter = question.starterCode || {};
   return {
@@ -1448,6 +2420,9 @@ function sanitizeCodingQuestionForClient(question) {
       cpp: formatStarterCode(rawStarter.cpp, "cpp"),
     },
     resumeBased: Boolean(question.resumeBased),
+    matchedSkills: Array.isArray(question.matchedSkills)
+      ? question.matchedSkills
+      : [],
   };
 }
 
@@ -1455,7 +2430,11 @@ function getCodingQuestionsForSetup({
   role = "Full Stack Developer",
   difficulty = "Medium",
   totalQuestions = 3,
+  language = "javascript",
+  resumeText = "",
   resumeSkills = [],
+  resumeProjects = [],
+  resumeExperience = [],
   excludedTitles = [],
 } = {}) {
   const count = Math.min(
@@ -1463,46 +2442,132 @@ function getCodingQuestionsForSetup({
     CODING_QUESTIONS.length
   );
   const normDiff = String(difficulty || "Medium").trim().toLowerCase();
+  const normLang = normalizeLanguage(language);
+  const langLabel =
+    normLang === "python"
+      ? "python"
+      : normLang === "java"
+      ? "java"
+      : normLang === "cpp"
+      ? "c++"
+      : "javascript";
+
   const excludedSet = new Set(
     (excludedTitles || []).map((t) => String(t || "").trim().toLowerCase())
   );
-  const skillSet = new Set(
-    (resumeSkills || []).map((s) => String(s || "").trim().toLowerCase())
+
+  const signals = extractResumeSignals({
+    resumeText,
+    resumeSkills,
+    resumeProjects,
+    resumeExperience,
+  });
+
+  const resumeSkillSet = new Set(signals.skills.map((s) => s.toLowerCase()));
+  const projectAndExpText = [...signals.projects, ...signals.experience]
+    .join(" ")
+    .toLowerCase();
+  const roleDefaultSkills = (ROLE_SKILL_PRIORITIES[role] || []).map((s) =>
+    s.toLowerCase()
   );
 
-  const freshPool = CODING_QUESTIONS.filter(
+  // Strict role filtering first so generic unrelated questions are excluded whenever possible
+  const roleMatchedAll = CODING_QUESTIONS.filter((q) =>
+    (q.roles || []).includes(role)
+  );
+  const nonExcludedRolePool = roleMatchedAll.filter(
     (q) => !excludedSet.has(q.title.toLowerCase())
   );
-  const candidatePool =
-    freshPool.length >= count
-      ? freshPool
-      : [
-        ...freshPool,
-        ...CODING_QUESTIONS.filter((q) => excludedSet.has(q.title.toLowerCase())),
-      ];
 
-  const scoreRelevance = (q) => {
+  let primaryPool =
+    nonExcludedRolePool.length >= count
+      ? nonExcludedRolePool
+      : roleMatchedAll.length >= count
+      ? roleMatchedAll
+      : CODING_QUESTIONS.filter((q) => !excludedSet.has(q.title.toLowerCase()));
+
+  if (primaryPool.length < count) {
+    primaryPool = CODING_QUESTIONS;
+  }
+
+  const scoreCandidate = (q) => {
     let score = 0;
-    if (q.difficulty.toLowerCase() === normDiff) score += 10;
-    if ((q.roles || []).includes(role)) score += 6;
+    const roleMatch = (q.roles || []).includes(role);
+    if (roleMatch) score += 25;
+
+    const matchedSkills = [];
     for (const s of q.skills || []) {
-      if (skillSet.has(s.toLowerCase())) score += 3;
+      const lower = s.toLowerCase();
+      if (resumeSkillSet.has(lower)) {
+        matchedSkills.push(s);
+        score += 12;
+      } else if (roleDefaultSkills.includes(lower)) {
+        score += 4;
+      }
+      if (projectAndExpText && projectAndExpText.includes(lower)) {
+        score += 6;
+      }
+      if (lower === langLabel) {
+        score += 3;
+      }
     }
-    score += Math.random() * 1.5;
-    return score;
+
+    // Penalize pure generic algorithmic puzzles slightly if specialized role+stack challenges match
+    const isGenericFallback =
+      q.topic === "Arrays & Hashing" ||
+      q.topic === "Two Pointers" ||
+      q.topic === "Dynamic Programming";
+    if (isGenericFallback && signals.hasResume && matchedSkills.length === 0) {
+      score -= 8;
+    }
+
+    if (q.difficulty.toLowerCase() === normDiff) score += 8;
+    score += Math.random() * 1.2;
+
+    return { question: q, score, matchedSkills, roleMatch };
   };
 
-  const ranked = [...candidatePool]
-    .sort((a, b) => scoreRelevance(b) - scoreRelevance(a))
-    .slice(0, count);
+  const scored = primaryPool.map(scoreCandidate);
 
-  // Progressive difficulty ordering (Easy -> Medium -> Hard)
-  ranked.sort(
+  // When a resume exists, prioritize challenges matching BOTH role AND resume skills
+  if (signals.hasResume) {
+    const dualMatched = scored.filter(
+      (item) => item.roleMatch && item.matchedSkills.length > 0
+    );
+    const poolToSort = dualMatched.length >= count ? dualMatched : scored;
+    poolToSort.sort((a, b) => b.score - a.score);
+    const chosen = poolToSort.slice(0, count);
+    chosen.sort(
+      (a, b) =>
+        (DIFFICULTY_RANK[a.question.difficulty] || 2) -
+        (DIFFICULTY_RANK[b.question.difficulty] || 2)
+    );
+    return chosen.map((item) =>
+      sanitizeCodingQuestionForClient({
+        ...item.question,
+        resumeBased: signals.hasResume && item.matchedSkills.length > 0,
+        matchedSkills: item.matchedSkills,
+      })
+    );
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  const chosen = scored.slice(0, count);
+  chosen.sort(
     (a, b) =>
-      (DIFFICULTY_RANK[a.difficulty] || 2) - (DIFFICULTY_RANK[b.difficulty] || 2)
+      (DIFFICULTY_RANK[a.question.difficulty] || 2) -
+      (DIFFICULTY_RANK[b.question.difficulty] || 2)
   );
 
-  return ranked.map(sanitizeCodingQuestionForClient);
+  return chosen.map((item) =>
+    sanitizeCodingQuestionForClient({
+      ...item.question,
+      resumeBased: false,
+      matchedSkills: (item.question.skills || []).filter((s) =>
+        roleDefaultSkills.includes(s.toLowerCase())
+      ),
+    })
+  );
 }
 
 module.exports = {
@@ -1512,6 +2577,7 @@ module.exports = {
   DIFFICULTY_RANK,
   normalizeLanguage,
   formatStarterCode,
+  extractResumeSignals,
   getCodingQuestionById,
   sanitizeCodingQuestionForClient,
   getCodingQuestionsForSetup,

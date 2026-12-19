@@ -70,33 +70,66 @@ const upload = multer({
 
 // Skills List
 const skillKeywords = [
-  "Java",
   "JavaScript",
+  "TypeScript",
   "Python",
+  "Java",
   "C++",
+  "C#",
+  "Go",
+  "Rust",
   "C",
   "React",
+  "Next.js",
+  "Redux",
+  "Angular",
+  "Vue",
   "Node.js",
   "Express",
+  "FastAPI",
+  "Django",
+  "Flask",
+  "Spring Boot",
+  "Spring",
   "MongoDB",
+  "PostgreSQL",
+  "MySQL",
+  "Redis",
   "SQL",
+  "GraphQL",
+  "REST API",
   "HTML",
   "CSS",
+  "Tailwind CSS",
+  "Bootstrap",
   "Machine Learning",
   "Deep Learning",
   "Artificial Intelligence",
-  "Data Structures",
-  "Algorithms",
-  "Git",
-  "GitHub",
-  "Bootstrap",
-  "Flask",
-  "Django",
+  "NumPy",
+  "Pandas",
+  "Scikit-learn",
   "TensorFlow",
   "PyTorch",
+  "Data Structures",
+  "Algorithms",
+  "OOP",
+  "Docker",
+  "Kubernetes",
+  "Git",
+  "GitHub",
   "AWS",
   "Communication",
 ];
+
+function escapeRegex(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function hasSkillKeyword(text, skill) {
+  const escaped = escapeRegex(skill.toLowerCase());
+  const pattern = new RegExp(`(^|[^a-z0-9_+#.])${escaped}($|[^a-z0-9_+#.])`, "i");
+  return pattern.test(text);
+}
 
 // Extract Resume Sections
 function extractSection(text, headings) {
@@ -140,10 +173,10 @@ function extractSection(text, headings) {
 
 // Analyze Resume
 function analyzeResume(text) {
-  const lowerText = text.toLowerCase();
+  const lowerText = String(text || "").toLowerCase();
 
   const skills = skillKeywords.filter((skill) =>
-    lowerText.includes(skill.toLowerCase())
+    hasSkillKeyword(lowerText, skill)
   );
 
   const education = extractSection(text, [

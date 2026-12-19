@@ -300,6 +300,8 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
           questions: numericQuestions,
           questionTimeLimitSeconds: clampedTimeLimit,
           useResume: true,
+          resumeId: resume?.id || resume?._id,
+          uploadId: resume?.uploadId,
         });
 
         onStart({
