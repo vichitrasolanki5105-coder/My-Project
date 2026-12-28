@@ -9,6 +9,7 @@ import "./App.css";
 import Dashboard from "./pages/Dashboard";
 import InterviewSetup from "./pages/InterviewSetup";
 import InterviewPage from "./pages/InterviewPage";
+import PracticeMode from "./pages/PracticeMode";
 import AssessmentFlow from "./components/AssessmentFlow";
 import Navbar from "./components/Navbar";
 import HeroCarousel from "./components/HeroCarousel";
@@ -31,7 +32,7 @@ import {
   exitCodingSessionApi,
 } from "./utils/api";
 
-const PROTECTED_PATHS = ["/dashboard", "/setup", "/interview"];
+const PROTECTED_PATHS = ["/dashboard", "/setup", "/interview", "/practice"];
 
 function isProtectedPath(pathname) {
   return PROTECTED_PATHS.includes(String(pathname || "").toLowerCase());
@@ -86,6 +87,7 @@ function App() {
 
   const [showSetup, setShowSetup] = useState(false);
   const [showInterview, setShowInterview] = useState(false);
+  const [showPractice, setShowPractice] = useState(false);
 
   const [interviewDetails, setInterviewDetails] = useState(null);
 
@@ -488,8 +490,23 @@ function App() {
     setShowSetup(true);
   };
 
+  const handleOpenPractice = () => {
+    if (!user || !getAuthToken()) {
+      openLogin("Please sign in to access Practice Mode.");
+      return;
+    }
+    if (typeof window !== "undefined" && window.location.pathname !== "/practice") {
+      window.history.pushState(null, "", "/practice");
+    }
+    setShowDashboard(false);
+    setShowSetup(false);
+    setShowInterview(false);
+    setShowPractice(true);
+  };
+
   // BACK TO DASHBOARD
   const handleBackToDashboard = () => {
+    setShowPractice(false);
     navigateToDashboard();
   };
 
@@ -536,6 +553,27 @@ function App() {
     );
   }
 
+  // PRACTICE MODE PAGE (PROTECTED)
+  if (showPractice) {
+    return (
+      <ProtectedRoute user={user} onUnauthorized={handleUnauthorizedRedirect}>
+        <PracticeMode
+          user={user}
+          onBackHome={() => {
+            setShowPractice(false);
+            navigateToHome();
+          }}
+          onOpenMockInterview={() => {
+            setShowPractice(false);
+            handleStartSetup();
+          }}
+          onOpenDashboard={handleBackToDashboard}
+          onAuthExpired={handleUnauthorizedRedirect}
+        />
+      </ProtectedRoute>
+    );
+  }
+
   // DASHBOARD PAGE (PROTECTED)
   if (showDashboard) {
     return (
@@ -555,6 +593,7 @@ function App() {
     <div className="website">
       <Navbar
         user={user}
+        onOpenPractice={handleOpenPractice}
         onOpenDashboard={handleOpenDashboard}
         onOpenLogin={() => openLogin("")}
         onOpenSignup={openSignup}

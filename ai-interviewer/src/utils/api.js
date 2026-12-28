@@ -433,3 +433,97 @@ export function finishAssessmentApi(assessmentId) {
     }
   );
 }
+
+// ===== Practice Mode APIs =====
+export function getPracticeTopicsApi() {
+  return apiRequest("/practice/topics", { method: "GET", auth: true });
+}
+
+export function getPracticeCodingProblemsApi({ topic, difficulty } = {}) {
+  const params = new URLSearchParams();
+  if (topic) params.set("topic", topic);
+  if (difficulty) params.set("difficulty", difficulty);
+  const qs = params.toString();
+  return apiRequest(`/practice/coding/problems${qs ? `?${qs}` : ""}`, {
+    method: "GET",
+    auth: true,
+  });
+}
+
+export function startPracticeMcqApi(payload) {
+  return apiRequest("/practice/mcq/start", {
+    method: "POST",
+    body: payload,
+    auth: true,
+  });
+}
+
+export function savePracticeMcqDraftApi(sessionId, answers) {
+  return apiRequest(`/practice/mcq/${encodeURIComponent(sessionId)}/draft`, {
+    method: "POST",
+    body: { answers },
+    auth: true,
+  });
+}
+
+export function submitPracticeMcqApi(sessionId, { answers, timeTakenSeconds }) {
+  return apiRequest(`/practice/mcq/${encodeURIComponent(sessionId)}/submit`, {
+    method: "POST",
+    body: { answers, timeTakenSeconds },
+    auth: true,
+  });
+}
+
+export function startPracticeCodingApi(payload) {
+  return apiRequest("/practice/coding/start", {
+    method: "POST",
+    body: payload,
+    auth: true,
+  });
+}
+
+export function runPracticeCodingApi(sessionId, payload) {
+  return apiRequest(`/practice/coding/${encodeURIComponent(sessionId)}/run`, {
+    method: "POST",
+    body: payload,
+    auth: true,
+  });
+}
+
+export function submitPracticeCodingApi(sessionId, payload) {
+  return apiRequest(`/practice/coding/${encodeURIComponent(sessionId)}/submit`, {
+    method: "POST",
+    body: payload,
+    auth: true,
+  });
+}
+
+export function getPracticeRecommendationsApi() {
+  return apiRequest("/practice/personalized/recommendations", {
+    method: "POST",
+    auth: true,
+  });
+}
+
+export function getPracticeHistoryApi(filters = {}) {
+  const params = new URLSearchParams();
+  Object.entries(filters).forEach(([k, v]) => {
+    if (v && v !== "all") params.set(k, String(v));
+  });
+  const qs = params.toString();
+  return apiRequest(`/practice/history${qs ? `?${qs}` : ""}`, {
+    method: "GET",
+    auth: true,
+  });
+}
+
+export function getPracticeSessionApi(sessionId) {
+  return apiRequest(`/practice/session/${encodeURIComponent(sessionId)}`, {
+    method: "GET",
+    auth: true,
+  });
+}
+
+export function getPracticeProgressApi() {
+  return apiRequest("/practice/progress", { method: "GET", auth: true });
+}

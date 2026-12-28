@@ -19,6 +19,7 @@ const interviewRoutes = require("./routes/interviewRoutes");
 const resumeRoutes = require("./routes/resumeRoutes");
 const codingRoutes = require("./routes/codingRoutes");
 const assessmentRoutes = require("./routes/assessmentRoutes");
+const practiceRoutes = require("./routes/practiceRoutes");
 
 const isServerlessRuntime = Boolean(
   process.env.VERCEL || process.env.VERCEL_ENV || process.env.NOW_REGION
@@ -135,6 +136,7 @@ app.use("/api/interviews", interviewRoutes);
 app.use("/api/resume", resumeRoutes);
 app.use("/api/coding", codingRoutes);
 app.use("/api/assessment", assessmentRoutes);
+app.use("/api/practice", practiceRoutes);
 
 // Health Check & Readiness APIs
 app.get("/", (req, res) => {

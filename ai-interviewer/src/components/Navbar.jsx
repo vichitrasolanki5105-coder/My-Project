@@ -21,6 +21,7 @@ const NAV_LINKS = [
  */
 export default function Navbar({
   user,
+  onOpenPractice,
   onOpenDashboard,
   onOpenLogin,
   onOpenSignup,
@@ -59,6 +60,16 @@ export default function Navbar({
               {item.label}
             </a>
           ))}
+          {onOpenPractice && (
+            <button
+              type="button"
+              className="nav-link"
+              style={{ background: "none", border: "none", cursor: "pointer" }}
+              onClick={onOpenPractice}
+            >
+              Practice
+            </button>
+          )}
         </div>
 
         <div className="nav-buttons">
@@ -126,6 +137,19 @@ export default function Navbar({
                 {item.label}
               </a>
             ))}
+            {onOpenPractice && (
+              <button
+                type="button"
+                className="mobile-nav-link"
+                style={{ background: "none", border: "none", textAlign: "left", cursor: "pointer" }}
+                onClick={() => {
+                  setMobileOpen(false);
+                  onOpenPractice();
+                }}
+              >
+                Practice
+              </button>
+            )}
           </div>
 
           <div className="mobile-nav-actions">
