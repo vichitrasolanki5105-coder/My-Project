@@ -1222,6 +1222,55 @@ router.post(
       assessment.voiceWritten.answeredCount = vwQuestions.length;
       assessment.voiceWritten.score = vwScore;
 
+      const mcqQuestions = assessment.mcq?.questions || [];
+      const mcqAnswers = assessment.mcq?.answers || [];
+      const mcqAttemptedCount = mcqQuestions.filter(
+        (_, idx) => Number(mcqAnswers[idx]) >= 0
+      ).length;
+      const mcqUnansweredCount = Math.max(0, mcqQuestions.length - mcqAttemptedCount);
+      const mcqIncorrectCount = Math.max(
+        0,
+        mcqAttemptedCount - (Number(assessment.mcq?.correctCount) || 0)
+      );
+      const mcqAccuracyPct =
+        mcqAttemptedCount > 0
+          ? Math.round(
+              ((Number(assessment.mcq?.correctCount) || 0) / mcqAttemptedCount) *
+                100
+            )
+          : 0;
+      const mcqBreakdown = mcqQuestions.map((q, idx) => {
+        const picked = Number(mcqAnswers[idx]);
+        const isUnanswered = !(Number.isInteger(picked) && picked >= 0 && picked <= 3);
+        const isCorrect = !isUnanswered && picked === q.correctIndex;
+        return {
+          index: idx + 1,
+          questionId: q.questionId,
+          topic: q.topic || "Concept",
+          question: q.question,
+          selectedOption: isUnanswered ? null : q.options?.[picked] || null,
+          correctOption: q.options?.[q.correctIndex] || null,
+          isCorrect,
+          isUnanswered,
+          explanation: q.explanation || "",
+        };
+      });
+
+      const weakMcqTopics = Array.from(
+        new Set(
+          mcqBreakdown
+            .filter((item) => !item.isCorrect)
+            .map((item) => item.topic)
+            .filter(Boolean)
+        )
+      ).slice(0, 5);
+
+      const codingResults = assessment.coding?.questionResults || [];
+      const codingDurationTotal = codingResults.reduce(
+        (sum, c) => sum + (Number(c.timeTakenSeconds) || 0),
+        0
+      );
+
       let summaryResult;
       try {
         summaryResult = await generateAssessmentFinalSummary({
@@ -1232,8 +1281,16 @@ router.post(
           voiceWritten: assessment.voiceWritten,
         });
       } catch (aiErr) {
+        const failedCodingTopics = Array.from(
+          new Set(
+            codingResults
+              .filter((c) => (Number(c.passedTests) || 0) < (Number(c.totalTests) || 0))
+              .map((c) => c.topic || c.title)
+              .filter(Boolean)
+          )
+        );
         summaryResult = {
-          overallSummary: `Completed all 3 rounds: MCQ (${assessment.mcq.score}%), Coding (${assessment.coding.score}%), and Written & Voice (${vwScore}%).`,
+          overallSummary: `Completed all 3 rounds: MCQ (${assessment.mcq.score}%), Coding (${assessment.coding.score}%), and Written & Voice (${vwScore}%). Live Gemini summary was temporarily unavailable.`,
           communicationFeedback:
             vwQuestions.map((q) => q.communication).filter(Boolean).join(" ") ||
             "Reviewed based on clarity and spoken/written completeness.",
@@ -1244,16 +1301,67 @@ router.post(
             new Set(vwQuestions.flatMap((q) => q.strengths || []))
           ).slice(0, 5),
           weaknesses: Array.from(
-            new Set(vwQuestions.flatMap((q) => q.improvements || []))
+            new Set([
+              ...weakMcqTopics.map((t) => `Review ${t} fundamentals`),
+              ...vwQuestions.flatMap((q) => q.improvements || []),
+            ])
           ).slice(0, 5),
           suggestions: [aiErr?.message || "Continue practicing weak areas."],
+          improvementPlan: {
+            studyTopics: weakMcqTopics,
+            codingConcepts: failedCodingTopics,
+            communicationSkills: vwQuestions
+              .flatMap((q) => q.improvements || [])
+              .slice(0, 4),
+            practiceQuestions: mcqBreakdown
+              .filter((item) => !item.isCorrect)
+              .slice(0, 3)
+              .map((item) => item.question),
+            learningPriorities: [
+              ...(weakMcqTopics.length > 0
+                ? [`Strengthen core ${weakMcqTopics[0]} concepts`]
+                : []),
+              ...(failedCodingTopics.length > 0
+                ? [`Re-solve ${failedCodingTopics[0]} focusing on edge cases`]
+                : []),
+            ],
+          },
         };
       }
 
-      const mcqScore = Number(assessment.mcq.score) || 0;
-      const codingScore = Number(assessment.coding.score) || 0;
-      const overallScore = Math.round((mcqScore + codingScore + vwScore) / 3);
+      // Consistent weighted scoring: MCQ 25%, Coding 45%, Written & Voice 30%
+      // Only include stages that actually have a valid numeric score (never silently fabricate 0 or 100)
+      const weights = { mcq: 0.25, coding: 0.45, voiceWritten: 0.30 };
+      const scoreParts = [
+        { key: "mcq", val: Number(assessment.mcq?.score), weight: weights.mcq },
+        { key: "coding", val: Number(assessment.coding?.score), weight: weights.coding },
+        { key: "voiceWritten", val: Number(vwScore), weight: weights.voiceWritten },
+      ].filter((p) => Number.isFinite(p.val));
+
+      const totalWeight = scoreParts.reduce((s, p) => s + p.weight, 0);
+      const overallScore =
+        totalWeight > 0
+          ? Math.round(
+              scoreParts.reduce((s, p) => s + p.val * p.weight, 0) / totalWeight
+            )
+          : 0;
+      const mcqScore = Number.isFinite(Number(assessment.mcq?.score))
+        ? Number(assessment.mcq.score)
+        : 0;
+      const codingScore = Number.isFinite(Number(assessment.coding?.score))
+        ? Number(assessment.coding.score)
+        : 0;
       const performance = getPerformanceLabel(overallScore);
+
+      const vwWrittenCount = vwQuestions.filter(
+        (q) => q.answered && q.answerMethod === "text"
+      ).length;
+      const vwVoiceCount = vwQuestions.filter(
+        (q) => q.answered && q.answerMethod === "voice"
+      ).length;
+      const vwMixedCount = vwQuestions.filter(
+        (q) => q.answered && q.answerMethod === "mixed"
+      ).length;
 
       assessment.voiceWritten.submitted = true;
       assessment.voiceWritten.locked = true;
@@ -1265,15 +1373,28 @@ router.post(
       assessment.voiceWritten.strengths = summaryResult.strengths;
       assessment.voiceWritten.improvements = summaryResult.weaknesses;
 
+      const totalAllQuestions =
+        mcqQuestions.length + codingResults.length + vwQuestions.length;
+      const totalAttempted =
+        mcqAttemptedCount +
+        codingResults.filter((c) => c.submittedCode || c.executionStatus).length +
+        vwQuestions.filter((q) => q.answered && String(q.answer || "").trim()).length;
+      const totalUnanswered = Math.max(0, totalAllQuestions - totalAttempted);
+
       const stageReport = {
         assessmentId: assessment.assessmentId,
         completed: true,
         completedAt: new Date(),
+        totalDurationSeconds: codingDurationTotal,
         mcq: {
-          totalQuestions: assessment.mcq.totalQuestions,
+          totalQuestions: mcqQuestions.length,
+          attemptedCount: mcqAttemptedCount,
           correctCount: assessment.mcq.correctCount,
-          incorrectCount: assessment.mcq.incorrectCount,
+          incorrectCount: mcqIncorrectCount,
+          unansweredCount: mcqUnansweredCount,
+          accuracyPct: mcqAccuracyPct,
           score: mcqScore,
+          questionBreakdown: mcqBreakdown,
         },
         coding: {
           totalQuestions: assessment.coding.totalQuestions,
@@ -1281,11 +1402,14 @@ router.post(
           failedTests: assessment.coding.failedTests,
           totalTests: assessment.coding.totalTests,
           score: codingScore,
-          questionResults: assessment.coding.questionResults || [],
+          questionResults: codingResults,
         },
         voiceWritten: {
           totalQuestions: assessment.voiceWritten.totalQuestions,
           answeredCount: assessment.voiceWritten.answeredCount,
+          writtenCount: vwWrittenCount,
+          voiceCount: vwVoiceCount,
+          mixedCount: vwMixedCount,
           score: vwScore,
           communicationFeedback: summaryResult.communicationFeedback,
           technicalFeedback: summaryResult.technicalFeedback,
@@ -1297,10 +1421,18 @@ router.post(
           overallScore,
           performance,
           status: "COMPLETED",
+          totalQuestions: totalAllQuestions,
+          attemptedQuestions: totalAttempted,
+          correctAnswers: assessment.mcq.correctCount,
+          incorrectAnswers: mcqIncorrectCount,
+          unansweredQuestions: totalUnanswered,
+          weights: { mcq: 25, coding: 45, voiceWritten: 30 },
+          formulaText: `Weighted Score = (MCQ ${mcqScore} × 25%) + (Coding ${codingScore} × 45%) + (Written & Voice ${vwScore} × 30%) = ${overallScore}/100`,
           overallSummary: summaryResult.overallSummary,
           strengths: summaryResult.strengths,
           weaknesses: summaryResult.weaknesses,
           suggestions: summaryResult.suggestions,
+          improvementPlan: summaryResult.improvementPlan || {},
         },
       };
 

@@ -856,13 +856,21 @@ Return ONLY valid JSON summarizing real observed results (never fabricate scores
   "overallSummary": "Balanced executive summary across MCQ, Coding, and Written/Voice rounds",
   "communicationFeedback": "Evaluation of written/spoken clarity and articulation",
   "technicalFeedback": "Evaluation of conceptual accuracy and problem-solving depth",
-  "strengths": ["Strength 1", "Strength 2"],
-  "weaknesses": ["Area 1", "Area 2"],
-  "suggestions": ["Next step 1", "Next step 2"]
+  "strengths": ["Strong area 1", "Strong area 2"],
+  "weaknesses": ["Weak area 1", "Weak area 2"],
+  "suggestions": ["Next step 1", "Next step 2"],
+  "improvementPlan": {
+    "studyTopics": ["Topic grounded in missed MCQs/answers"],
+    "codingConcepts": ["Coding concept grounded in failed test cases/language"],
+    "communicationSkills": ["Specific communication improvement"],
+    "practiceQuestions": ["Targeted practice question"],
+    "learningPriorities": ["Priority 1", "Priority 2"]
+  }
 }
 `;
 
   const result = await generateAIResponse(prompt);
+  const plan = result?.improvementPlan || {};
   return {
     overallSummary: String(result?.overallSummary || ""),
     communicationFeedback: String(result?.communicationFeedback || ""),
@@ -870,6 +878,13 @@ Return ONLY valid JSON summarizing real observed results (never fabricate scores
     strengths: Array.isArray(result?.strengths) ? result.strengths.map(String) : [],
     weaknesses: Array.isArray(result?.weaknesses) ? result.weaknesses.map(String) : [],
     suggestions: Array.isArray(result?.suggestions) ? result.suggestions.map(String) : [],
+    improvementPlan: {
+      studyTopics: Array.isArray(plan.studyTopics) ? plan.studyTopics.map(String) : [],
+      codingConcepts: Array.isArray(plan.codingConcepts) ? plan.codingConcepts.map(String) : [],
+      communicationSkills: Array.isArray(plan.communicationSkills) ? plan.communicationSkills.map(String) : [],
+      practiceQuestions: Array.isArray(plan.practiceQuestions) ? plan.practiceQuestions.map(String) : [],
+      learningPriorities: Array.isArray(plan.learningPriorities) ? plan.learningPriorities.map(String) : [],
+    },
   };
 }
 
