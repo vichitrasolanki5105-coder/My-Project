@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -32,19 +32,45 @@ import "./AssessmentStageWorkspace.css";
 
 export default function VoiceWrittenStage({
   assessment,
+  onStartQuestion,
   onSubmitAnswer,
   onFinishStage,
   onExitTest,
 }) {
-  const questions = Array.isArray(assessment?.voiceWritten?.questions)
-    ? assessment.voiceWritten.questions
-    : [];
+  const rawQuestions = assessment?.voiceWritten?.questions;
+  const questions = useMemo(
+    () => (Array.isArray(rawQuestions) ? rawQuestions : []),
+    [rawQuestions]
+  );
   const total = questions.length;
+  const questionDurationSec =
+    Number(assessment?.voiceWritten?.questionDurationSeconds) || 120;
 
   const [currentIdx, setCurrentIdx] = useState(() => {
+    const savedIdx = Number(assessment?.voiceWritten?.currentQuestionIndex);
+    if (Number.isInteger(savedIdx) && savedIdx >= 0 && savedIdx < total) {
+      return savedIdx;
+    }
     const firstOpen = questions.findIndex((q) => !q.answered);
     return firstOpen >= 0 ? firstOpen : 0;
   });
+
+  const [deadlines, setDeadlines] = useState(() => {
+    const serverDeadlines = Array.isArray(
+      assessment?.voiceWritten?.questionDeadlines
+    )
+      ? assessment.voiceWritten.questionDeadlines
+      : [];
+    return Array.from({ length: total }, (_, idx) => {
+      if (serverDeadlines[idx]) {
+        const ms = new Date(serverDeadlines[idx]).getTime();
+        if (Number.isFinite(ms) && ms > 0) return ms;
+      }
+      return idx === 0 ? Date.now() + questionDurationSec * 1000 : null;
+    });
+  });
+
+  const [remainingSeconds, setRemainingSeconds] = useState(questionDurationSec);
 
   const [draftAnswer, setDraftAnswer] = useState(() => {
     const firstOpen = questions.findIndex((q) => !q.answered);
@@ -78,6 +104,34 @@ export default function VoiceWrittenStage({
   const micDesiredActiveRef = useRef(false);
   const interimRef = useRef("");
   const submittingLockRef = useRef(false);
+  const deadlinesRef = useRef(deadlines);
+  const expiredIdxRef = useRef(-1);
+  const draftAnswerRef = useRef(draftAnswer);
+  const usedVoiceRef = useRef(usedVoiceForCurrent);
+  const typedAfterVoiceRef = useRef(typedAfterVoice);
+
+  useEffect(() => {
+    deadlinesRef.current = deadlines;
+  }, [deadlines]);
+
+  useEffect(() => {
+    draftAnswerRef.current = draftAnswer;
+  }, [draftAnswer]);
+
+  useEffect(() => {
+    usedVoiceRef.current = usedVoiceForCurrent;
+  }, [usedVoiceForCurrent]);
+
+  useEffect(() => {
+    typedAfterVoiceRef.current = typedAfterVoice;
+  }, [typedAfterVoice]);
+
+  const formatVwTimer = (secs) => {
+    const s = Math.max(0, Math.floor(Number(secs) || 0));
+    return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(
+      s % 60
+    ).padStart(2, "0")}`;
+  };
 
   const currentQuestion = questions[currentIdx] || null;
   const isCurrentAnswered = Boolean(currentQuestion?.answered);
@@ -383,6 +437,127 @@ export default function VoiceWrittenStage({
     }
   };
 
+  // Timestamp-based 2-minute countdown per question (never resets on re-render or refresh)
+  useEffect(() => {
+    if (
+      !currentQuestion ||
+      isCurrentAnswered ||
+      submittingAnswer ||
+      finishingStage
+    ) {
+      return undefined;
+    }
+
+    let activeDeadline = deadlinesRef.current[currentIdx];
+    if (!activeDeadline || !Number.isFinite(activeDeadline)) {
+      activeDeadline = Date.now() + questionDurationSec * 1000;
+      const nextDeadlines = [...deadlinesRef.current];
+      nextDeadlines[currentIdx] = activeDeadline;
+      deadlinesRef.current = nextDeadlines;
+      setDeadlines(nextDeadlines);
+      Promise.resolve(onStartQuestion?.(currentIdx)).then((res) => {
+        if (res?.deadlineAt) {
+          const serverMs = new Date(res.deadlineAt).getTime();
+          if (Number.isFinite(serverMs) && serverMs > 0) {
+            setDeadlines((prev) => {
+              const updated = [...prev];
+              updated[currentIdx] = serverMs;
+              deadlinesRef.current = updated;
+              return updated;
+            });
+          }
+        }
+      });
+    }
+
+    const tick = () => {
+      const deadlineNow = deadlinesRef.current[currentIdx] || activeDeadline;
+      const secsLeft = Math.max(
+        0,
+        Math.ceil((deadlineNow - Date.now()) / 1000)
+      );
+      setRemainingSeconds(secsLeft);
+
+      if (secsLeft <= 0 && expiredIdxRef.current !== currentIdx) {
+        expiredIdxRef.current = currentIdx;
+        // Auto-submit whatever answer is present and move forward
+        if (submittingLockRef.current) return;
+        const pendingVoice = interimRef.current.trim();
+        stopListening({ commitInterim: true, targetState: "idle" });
+        handleStopTts();
+        const combined = pendingVoice
+          ? draftAnswerRef.current.trim()
+            ? `${draftAnswerRef.current.trim()} ${pendingVoice}`
+            : pendingVoice
+          : draftAnswerRef.current.trim();
+
+        const method =
+          usedVoiceRef.current && typedAfterVoiceRef.current
+            ? "mixed"
+            : usedVoiceRef.current
+            ? "voice"
+            : "text";
+
+        submittingLockRef.current = true;
+        setSubmittingAnswer(true);
+        Promise.resolve(
+          onSubmitAnswer?.({
+            questionIndex: currentQuestion.index ?? currentIdx,
+            answer: combined,
+            answerMethod: method,
+            autoSubmitted: true,
+          })
+        )
+          .then(() => {
+            if (currentIdx < total - 1) {
+              const nextIdx = currentIdx + 1;
+              setCurrentIdx(nextIdx);
+              setDraftAnswer(questions[nextIdx]?.answer || "");
+              setUsedVoiceForCurrent(false);
+              setTypedAfterVoice(false);
+              setActionError("");
+            } else {
+              onFinishStage?.();
+            }
+          })
+          .catch((err) => {
+            setActionError(err?.message || "Auto-submit failed on timeout.");
+          })
+          .finally(() => {
+            submittingLockRef.current = false;
+            setSubmittingAnswer(false);
+          });
+      }
+    };
+
+    tick();
+    const interval = setInterval(tick, 300);
+    return () => clearInterval(interval);
+  }, [
+    currentIdx,
+    currentQuestion,
+    finishingStage,
+    isCurrentAnswered,
+    onFinishStage,
+    onStartQuestion,
+    onSubmitAnswer,
+    questionDurationSec,
+    questions,
+    stopListening,
+    submittingAnswer,
+    total,
+  ]);
+
+  const handleConfirmEndInterview = () => {
+    if (
+      window.confirm(
+        "Are you sure you want to end the interview? Progress saved so far will remain in your account."
+      )
+    ) {
+      onExitTest?.();
+    }
+  };
+
   return (
     <div className="assessment-page">
       <div className="assessment-shell">
@@ -396,10 +571,10 @@ export default function VoiceWrittenStage({
               type="button"
               className="assessment-exit-btn"
               disabled={submittingAnswer || finishingStage}
-              onClick={onExitTest}
+              onClick={handleConfirmEndInterview}
             >
               <ArrowLeft size={15} />
-              <span>Exit Test</span>
+              <span>End Interview</span>
             </button>
           </div>
 
@@ -411,6 +586,20 @@ export default function VoiceWrittenStage({
           />
 
           <div className="assessment-topbar-right">
+            <span
+              className={`assessment-meta-pill ${
+                !isCurrentAnswered && remainingSeconds <= 20
+                  ? "is-timer-warning"
+                  : ""
+              }`}
+              role="timer"
+              aria-live="off"
+              title="2-minute timer for current question"
+            >
+              {isCurrentAnswered
+                ? "Evaluated"
+                : `${formatVwTimer(remainingSeconds)} left`}
+            </span>
             <span className="assessment-meta-pill">
               Stage 3 • Written &amp; Voice
             </span>

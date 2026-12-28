@@ -86,6 +86,9 @@ const assessmentSessionSchema = new mongoose.Schema(
     mcq: {
       questions: { type: [mcqQuestionItemSchema], default: [] },
       answers: { type: [Number], default: [] },
+      currentQuestionIndex: { type: Number, default: 0 },
+      questionDurationSeconds: { type: Number, default: 60 },
+      questionDeadlines: { type: [Date], default: [] },
       submitted: { type: Boolean, default: false },
       locked: { type: Boolean, default: false },
       submittedAt: { type: Date, default: null },
@@ -96,6 +99,9 @@ const assessmentSessionSchema = new mongoose.Schema(
     },
     coding: {
       codingSessionId: { type: String, default: "" },
+      startedAt: { type: Date, default: null },
+      overallDeadlineAt: { type: Date, default: null },
+      totalDurationSeconds: { type: Number, default: 3600 },
       submitted: { type: Boolean, default: false },
       locked: { type: Boolean, default: false },
       submittedAt: { type: Date, default: null },
@@ -108,6 +114,9 @@ const assessmentSessionSchema = new mongoose.Schema(
     },
     voiceWritten: {
       questions: { type: [voiceWrittenItemSchema], default: [] },
+      currentQuestionIndex: { type: Number, default: 0 },
+      questionDurationSeconds: { type: Number, default: 120 },
+      questionDeadlines: { type: [Date], default: [] },
       submitted: { type: Boolean, default: false },
       locked: { type: Boolean, default: false },
       submittedAt: { type: Date, default: null },

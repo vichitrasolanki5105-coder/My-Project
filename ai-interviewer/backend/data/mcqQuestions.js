@@ -262,6 +262,207 @@ const MCQ_BANK = [
     explanation:
       "Hash tables provide O(1) average-time insert, lookup, and delete via hash bucket indexing.",
   },
+  {
+    id: "mcq-binary-search-complexity",
+    question:
+      "What is the worst-case time complexity of binary search on a sorted array of n elements?",
+    topic: "Algorithms",
+    difficulty: "Easy",
+    roles: ["Frontend Developer", "Backend Developer", "Full Stack Developer", "Java Developer", "Python Developer"],
+    skills: ["Algorithms", "Data Structures"],
+    options: ["O(1)", "O(log n)", "O(n)", "O(n log n)"],
+    correctIndex: 1,
+    explanation:
+      "Binary search halves the remaining search space on each comparison, giving O(log n) worst-case time.",
+  },
+  {
+    id: "mcq-cors-preflight",
+    question:
+      "Which HTTP method do browsers automatically send for a CORS preflight request?",
+    topic: "Web Security & HTTP",
+    difficulty: "Medium",
+    roles: ["Frontend Developer", "Backend Developer", "Full Stack Developer"],
+    skills: ["JavaScript", "Express", "Node.js", "REST API"],
+    options: ["HEAD", "OPTIONS", "TRACE", "GET"],
+    correctIndex: 1,
+    explanation:
+      "Browsers send an HTTP OPTIONS preflight request with Access-Control-Request-* headers before non-simple cross-origin requests.",
+  },
+  {
+    id: "mcq-react-key-prop",
+    question:
+      "Why is using an array index as the React `key` prop discouraged for dynamic lists that reorder or delete items?",
+    topic: "React Rendering",
+    difficulty: "Easy",
+    roles: ["Frontend Developer", "Full Stack Developer"],
+    skills: ["React", "JavaScript", "TypeScript"],
+    options: [
+      "It causes a syntax error in JSX",
+      "React may reuse DOM nodes and local state for the wrong items after reordering or deletion",
+      "Array indices prevent CSS styles from applying",
+      "Keys must always be numeric UUIDs",
+    ],
+    correctIndex: 1,
+    explanation:
+      "Keys track element identity across renders. Reordering items shifts array indices and mismatches component state.",
+  },
+  {
+    id: "mcq-acid-atomicity",
+    question:
+      "In database transactions (ACID), what does Atomicity guarantee?",
+    topic: "Database Transactions",
+    difficulty: "Easy",
+    roles: ["Backend Developer", "Full Stack Developer", "Java Developer", "Python Developer"],
+    skills: ["SQL", "PostgreSQL", "MySQL", "MongoDB", "Databases"],
+    options: [
+      "Queries always execute in parallel across shards",
+      "All operations in a transaction succeed together or are completely rolled back as a single unit",
+      "Data is automatically encrypted at rest",
+      "Reads never see indexes",
+    ],
+    correctIndex: 1,
+    explanation:
+      "Atomicity ensures all-or-nothing transaction execution so partial updates are never committed.",
+  },
+  {
+    id: "mcq-git-rebase-vs-merge",
+    question:
+      "What is the main difference between `git merge` and `git rebase` when integrating commits from a base branch?",
+    topic: "Version Control",
+    difficulty: "Easy",
+    roles: ["Frontend Developer", "Backend Developer", "Full Stack Developer", "Java Developer", "Python Developer"],
+    skills: ["Git"],
+    options: [
+      "git merge deletes commit history while rebase keeps duplicate merge commits",
+      "git merge preserves branch history with a merge commit; git rebase replays commits on top of the target branch for a linear history",
+      "git rebase can only be used on empty branches",
+      "git merge only updates uncommitted files",
+    ],
+    correctIndex: 1,
+    explanation:
+      "Merge creates a new merge commit tying both histories; rebase rewrites your branch commits onto the tip of the target branch.",
+  },
+  {
+    id: "mcq-http-409",
+    question:
+      "Which HTTP status code best represents a duplicate submission or resource state conflict?",
+    topic: "REST APIs",
+    difficulty: "Easy",
+    roles: ["Backend Developer", "Full Stack Developer", "Java Developer", "Python Developer"],
+    skills: ["REST API", "Express", "Node.js", "Spring Boot", "FastAPI"],
+    options: ["204 No Content", "301 Moved Permanently", "409 Conflict", "500 Internal Server Error"],
+    correctIndex: 2,
+    explanation:
+      "HTTP 409 Conflict signals that the request conflicts with the current state of the target resource.",
+  },
+  {
+    id: "mcq-stack-lifo",
+    question:
+      "Which ordering discipline does a Stack data structure follow?",
+    topic: "Data Structures",
+    difficulty: "Easy",
+    roles: ["Frontend Developer", "Backend Developer", "Full Stack Developer", "Java Developer", "Python Developer"],
+    skills: ["Data Structures", "Algorithms"],
+    options: [
+      "FIFO (First-In, First-Out)",
+      "LIFO (Last-In, First-Out)",
+      "Priority-based only",
+      "Random eviction",
+    ],
+    correctIndex: 1,
+    explanation:
+      "A stack pushes and pops from the top element, following Last-In, First-Out ordering.",
+  },
+  {
+    id: "mcq-js-closure",
+    question:
+      "What is a closure in JavaScript?",
+    topic: "JavaScript Core",
+    difficulty: "Easy",
+    roles: ["Frontend Developer", "Backend Developer", "Full Stack Developer"],
+    skills: ["JavaScript", "TypeScript", "Node.js", "React"],
+    options: [
+      "A function that cannot accept parameters",
+      "A function bundled with references to its lexical outer scope, allowing access to outer variables after the outer function returns",
+      "A browser-only syntax for ending HTTP requests",
+      "An immutable JSON object",
+    ],
+    correctIndex: 1,
+    explanation:
+      "Closures preserve access to lexical variables defined in enclosing scopes even after the outer function finishes executing.",
+  },
+  {
+    id: "mcq-sql-where-having",
+    question:
+      "In SQL, when should you use `HAVING` instead of `WHERE`?",
+    topic: "SQL Queries",
+    difficulty: "Medium",
+    roles: ["Backend Developer", "Full Stack Developer", "Data Scientist"],
+    skills: ["SQL", "PostgreSQL", "MySQL", "Databases"],
+    options: [
+      "When filtering individual rows before grouping",
+      "When filtering aggregated groups produced by `GROUP BY`",
+      "When sorting output rows alphabetically",
+      "When deleting duplicate tables",
+    ],
+    correctIndex: 1,
+    explanation:
+      "WHERE filters rows prior to aggregation, whereas HAVING filters grouped results after GROUP BY.",
+  },
+  {
+    id: "mcq-docker-container",
+    question:
+      "How does a Docker container primarily differ from a traditional virtual machine (VM)?",
+    topic: "DevOps & Deployment",
+    difficulty: "Medium",
+    roles: ["Backend Developer", "Full Stack Developer", "Java Developer", "Python Developer"],
+    skills: ["Docker", "Kubernetes", "DevOps"],
+    options: [
+      "Containers require a separate full guest OS kernel for each app",
+      "Containers share the host OS kernel using namespaces and cgroups for lightweight isolation",
+      "Containers can only run static HTML files",
+      "Virtual machines cannot run on Linux servers",
+    ],
+    correctIndex: 1,
+    explanation:
+      "Containers isolate processes via Linux namespaces/cgroups while sharing the host kernel, making them faster and lighter than VMs.",
+  },
+  {
+    id: "mcq-xss-prevention",
+    question:
+      "Which practice is most effective at preventing Cross-Site Scripting (XSS) when rendering user-generated text in a web app?",
+    topic: "Application Security",
+    difficulty: "Medium",
+    roles: ["Frontend Developer", "Backend Developer", "Full Stack Developer"],
+    skills: ["JavaScript", "React", "HTML", "Express", "Security"],
+    options: [
+      "Injecting raw HTML directly with innerHTML or dangerouslySetInnerHTML",
+      "Output escaping / safe text binding and strict Content Security Policy (CSP)",
+      "Storing passwords in localStorage",
+      "Disabling HTTPS on development routes",
+    ],
+    correctIndex: 1,
+    explanation:
+      "Treating untrusted text as plain text (escaping HTML) combined with CSP prevents injected scripts from executing.",
+  },
+  {
+    id: "mcq-promise-allsettled",
+    question:
+      "How does `Promise.allSettled()` differ from `Promise.all()` in JavaScript?",
+    topic: "Async JavaScript",
+    difficulty: "Medium",
+    roles: ["Frontend Developer", "Backend Developer", "Full Stack Developer"],
+    skills: ["JavaScript", "Node.js", "TypeScript"],
+    options: [
+      "Promise.allSettled rejects immediately on the first failed promise",
+      "Promise.allSettled waits for every promise to finish and returns an array describing each fulfilled or rejected outcome",
+      "Promise.allSettled runs promises strictly one after another",
+      "Promise.all ignores rejected promises completely",
+    ],
+    correctIndex: 1,
+    explanation:
+      "Unlike Promise.all (which fails fast on the first rejection), Promise.allSettled resolves once every promise settles with status objects.",
+  },
 ];
 
 function sanitizeMcqForClient(q, { revealAnswers = false } = {}) {
@@ -283,10 +484,10 @@ function sanitizeMcqForClient(q, { revealAnswers = false } = {}) {
 function getMcqQuestionsForSetup({
   role = "Full Stack Developer",
   difficulty = "Medium",
-  totalQuestions = 5,
+  totalQuestions = 20,
   resumeSkills = [],
 } = {}) {
-  const count = Math.min(Math.max(Number(totalQuestions) || 5, 1), MCQ_BANK.length);
+  const count = Math.min(Math.max(Number(totalQuestions) || 20, 1), MCQ_BANK.length);
   const normDiff = String(difficulty || "Medium").trim().toLowerCase();
   const skillSet = new Set(
     (resumeSkills || []).map((s) => String(s || "").trim().toLowerCase())

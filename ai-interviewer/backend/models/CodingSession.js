@@ -32,6 +32,8 @@ const questionStateSchema = new mongoose.Schema(
     lastRunCode: { type: String, default: "" },
     lastRunLanguage: { type: String, default: "" },
     lastRunEvaluation: { type: mongoose.Schema.Types.Mixed, default: null },
+    draftCode: { type: String, default: "" },
+    draftLanguage: { type: String, default: "" },
   },
   { _id: false }
 );

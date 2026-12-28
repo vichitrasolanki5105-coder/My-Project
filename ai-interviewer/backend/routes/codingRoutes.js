@@ -321,7 +321,9 @@ function serializeCodingSessionPayload(session) {
       locked: Boolean(slot.locked),
       autoSubmitted: Boolean(slot.autoSubmitted),
       submittedCode: slot.locked ? slot.submittedCode || "" : "",
-      language: slot.language || session.language || "javascript",
+      draftCode: slot.locked ? "" : slot.draftCode || "",
+      draftLanguage: slot.locked ? "" : slot.draftLanguage || "",
+      language: slot.language || slot.draftLanguage || session.language || "javascript",
       timeTakenSeconds: Number(slot.timeTakenSeconds) || 0,
       remainingSeconds,
       submission: slot.locked
@@ -359,6 +361,9 @@ function serializeCodingSessionPayload(session) {
       codingLanguage: session.language || "javascript",
       codingSessionId: session.sessionId,
       questionTimeLimitSeconds: limitSec,
+      overallDeadlineAt: session.overallDeadlineAt
+        ? new Date(session.overallDeadlineAt).toISOString()
+        : null,
       overallRemainingSeconds,
       questions: String(questionList.length),
       totalQuestions: questionList.length,
@@ -443,6 +448,38 @@ router.post("/session/:sessionId/exit", protect, async (req, res) => {
   } catch (error) {
     return res.status(500).json({
       message: error.message || "Failed to exit coding session.",
+    });
+  }
+});
+
+// POST /api/coding/save-draft - Persist latest code & language per question without locking
+router.post("/save-draft", protect, async (req, res) => {
+  try {
+    const { codingSessionId, questionIndex = 0, code = "", language } = req.body || {};
+    if (!codingSessionId) {
+      return res.json({ saved: false });
+    }
+    const session = await CodingSession.findOne({
+      sessionId: String(codingSessionId),
+      user: req.user._id,
+    });
+    if (!session) {
+      return res.status(404).json({ message: "Coding session not found." });
+    }
+    const idx = Number(questionIndex);
+    const slot = session.questions.find((q) => q.questionIndex === idx);
+    if (!slot || slot.locked) {
+      return res.json({ saved: false, locked: Boolean(slot?.locked) });
+    }
+    slot.draftCode = String(code ?? "");
+    if (language) {
+      slot.draftLanguage = normalizeLanguage(language);
+    }
+    await session.save();
+    return res.json({ saved: true, questionIndex: idx });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || "Failed to save code draft.",
     });
   }
 });

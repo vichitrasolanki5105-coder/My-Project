@@ -67,6 +67,14 @@ function serializeAssessmentForClient(assessment, codingSessionDoc = null) {
       submitted: Boolean(assessment.mcq?.submitted),
       locked: mcqLocked,
       submittedAt: assessment.mcq?.submittedAt || null,
+      currentQuestionIndex: Number(assessment.mcq?.currentQuestionIndex) || 0,
+      questionDurationSeconds:
+        Number(assessment.mcq?.questionDurationSeconds) || 60,
+      questionDeadlines: Array.isArray(assessment.mcq?.questionDeadlines)
+        ? assessment.mcq.questionDeadlines.map((d) =>
+            d ? new Date(d).toISOString() : null
+          )
+        : [],
       totalQuestions:
         assessment.mcq?.totalQuestions ||
         (assessment.mcq?.questions || []).length,
@@ -83,6 +91,14 @@ function serializeAssessmentForClient(assessment, codingSessionDoc = null) {
     },
     coding: {
       codingSessionId: assessment.coding?.codingSessionId || "",
+      startedAt: assessment.coding?.startedAt
+        ? new Date(assessment.coding.startedAt).toISOString()
+        : null,
+      overallDeadlineAt: assessment.coding?.overallDeadlineAt
+        ? new Date(assessment.coding.overallDeadlineAt).toISOString()
+        : null,
+      totalDurationSeconds:
+        Number(assessment.coding?.totalDurationSeconds) || 3600,
       submitted: Boolean(assessment.coding?.submitted),
       locked: codingLocked,
       submittedAt: assessment.coding?.submittedAt || null,
@@ -103,6 +119,17 @@ function serializeAssessmentForClient(assessment, codingSessionDoc = null) {
       submitted: Boolean(assessment.voiceWritten?.submitted),
       locked: voiceLocked,
       submittedAt: assessment.voiceWritten?.submittedAt || null,
+      currentQuestionIndex:
+        Number(assessment.voiceWritten?.currentQuestionIndex) || 0,
+      questionDurationSeconds:
+        Number(assessment.voiceWritten?.questionDurationSeconds) || 120,
+      questionDeadlines: Array.isArray(
+        assessment.voiceWritten?.questionDeadlines
+      )
+        ? assessment.voiceWritten.questionDeadlines.map((d) =>
+            d ? new Date(d).toISOString() : null
+          )
+        : [],
       totalQuestions:
         assessment.voiceWritten?.totalQuestions ||
         (assessment.voiceWritten?.questions || []).length,
@@ -150,7 +177,7 @@ router.post("/setup", protect, async (req, res) => {
     );
     const useResume = req.body?.useResume !== false;
 
-    const mcqCount = Math.min(Math.max(Number(req.body?.mcqCount) || 5, 3), 10);
+    const mcqCount = Math.min(Math.max(Number(req.body?.mcqCount) || 20, 3), 25);
     const codingCount = Math.min(
       Math.max(Number(req.body?.codingCount) || 2, 1),
       5
@@ -162,8 +189,8 @@ router.post("/setup", protect, async (req, res) => {
 
     const parsedLimit = Number(req.body?.questionTimeLimitSeconds);
     const questionTimeLimitSeconds = Number.isFinite(parsedLimit)
-      ? Math.min(Math.max(Math.round(parsedLimit), 30), 600)
-      : 300;
+      ? Math.min(Math.max(Math.round(parsedLimit), 30), 3600)
+      : 3600;
 
     const requestedResumeId =
       useResume &&
@@ -408,6 +435,16 @@ router.post("/setup", protect, async (req, res) => {
     });
 
     const assessmentId = `as-${crypto.randomUUID()}`;
+    const setupNow = new Date();
+    const initialMcqDeadlines = Array.from(
+      { length: mcqResult.length },
+      (_, idx) => (idx === 0 ? new Date(setupNow.getTime() + 60 * 1000) : null)
+    );
+    const initialVwDeadlines = Array.from(
+      { length: voiceWrittenResult.length },
+      () => null
+    );
+
     const assessment = await AssessmentSession.create({
       assessmentId,
       user: req.user._id,
@@ -427,6 +464,9 @@ router.post("/setup", protect, async (req, res) => {
       mcq: {
         questions: mcqResult,
         answers: Array(mcqResult.length).fill(-1),
+        currentQuestionIndex: 0,
+        questionDurationSeconds: 60,
+        questionDeadlines: initialMcqDeadlines,
         submitted: false,
         locked: false,
         totalQuestions: mcqResult.length,
@@ -436,6 +476,9 @@ router.post("/setup", protect, async (req, res) => {
       },
       coding: {
         codingSessionId,
+        startedAt: null,
+        overallDeadlineAt: null,
+        totalDurationSeconds: 3600,
         submitted: false,
         locked: false,
         totalQuestions: codingSlots.length,
@@ -453,6 +496,9 @@ router.post("/setup", protect, async (req, res) => {
           answer: "",
           answerMethod: "",
         })),
+        currentQuestionIndex: 0,
+        questionDurationSeconds: 120,
+        questionDeadlines: initialVwDeadlines,
         submitted: false,
         locked: false,
         totalQuestions: voiceWrittenResult.length,
@@ -596,6 +642,80 @@ router.post("/:assessmentId/mcq/draft", protect, async (req, res) => {
   }
 });
 
+// POST /api/assessment/:assessmentId/mcq/question-state - Save MCQ answer & persist 60s deadline per question
+router.post("/:assessmentId/mcq/question-state", protect, async (req, res) => {
+  try {
+    const assessment = await AssessmentSession.findOne({
+      assessmentId: String(req.params.assessmentId),
+      user: req.user._id,
+    });
+    if (!assessment) {
+      return res.status(404).json({ message: "Assessment session not found." });
+    }
+    if (assessment.currentStage !== "mcq" || assessment.mcq?.locked) {
+      return res
+        .status(403)
+        .json({ message: "MCQ round is locked and cannot be edited." });
+    }
+
+    const total = assessment.mcq.questions.length;
+    const durationSec = Number(assessment.mcq.questionDurationSeconds) || 60;
+    const incomingAnswers = Array.isArray(req.body?.answers)
+      ? req.body.answers
+      : null;
+
+    if (incomingAnswers) {
+      assessment.mcq.answers = Array.from({ length: total }, (_, idx) => {
+        const val = Number(incomingAnswers[idx]);
+        return Number.isInteger(val) && val >= 0 && val <= 3 ? val : -1;
+      });
+    } else if (
+      Number.isInteger(Number(req.body?.questionIndex)) &&
+      Number(req.body?.questionIndex) >= 0 &&
+      Number(req.body?.questionIndex) < total &&
+      req.body?.selectedOption !== undefined
+    ) {
+      const qIdx = Number(req.body.questionIndex);
+      const opt = Number(req.body.selectedOption);
+      const nextAns = Array.from({ length: total }, (_, idx) => {
+        const existing = Number(assessment.mcq.answers?.[idx]);
+        return Number.isInteger(existing) ? existing : -1;
+      });
+      nextAns[qIdx] = Number.isInteger(opt) && opt >= 0 && opt <= 3 ? opt : -1;
+      assessment.mcq.answers = nextAns;
+    }
+
+    const deadlines = Array.from({ length: total }, (_, idx) =>
+      assessment.mcq.questionDeadlines?.[idx]
+        ? new Date(assessment.mcq.questionDeadlines[idx])
+        : null
+    );
+
+    const rawNextIdx = Number(req.body?.nextQuestionIndex);
+    if (Number.isInteger(rawNextIdx) && rawNextIdx >= 0 && rawNextIdx < total) {
+      assessment.mcq.currentQuestionIndex = rawNextIdx;
+      if (!deadlines[rawNextIdx]) {
+        deadlines[rawNextIdx] = new Date(Date.now() + durationSec * 1000);
+      }
+    }
+
+    assessment.mcq.questionDeadlines = deadlines;
+    assessment.markModified("mcq.questionDeadlines");
+    await assessment.save();
+
+    return res.json({
+      saved: true,
+      currentQuestionIndex: assessment.mcq.currentQuestionIndex,
+      answers: assessment.mcq.answers,
+      questionDeadlines: deadlines.map((d) => (d ? d.toISOString() : null)),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || "Failed to update MCQ question state.",
+    });
+  }
+});
+
 // POST /api/assessment/:assessmentId/mcq/submit - Lock Stage 1 MCQ, score it & unlock Stage 2 Coding
 router.post("/:assessmentId/mcq/submit", protect, async (req, res) => {
   try {
@@ -648,26 +768,31 @@ router.post("/:assessmentId/mcq/submit", protect, async (req, res) => {
     assessment.mcq.incorrectCount = incorrectCount;
     assessment.mcq.score = score;
 
-    // Activate Stage 2 Coding Session deadline clocks cleanly right when Stage 2 opens
+    // Activate Stage 2 Coding Session with ONE shared 60-minute (3600s) deadline for BOTH questions
     let codingSessionDoc = null;
+    const codingStartNow = new Date();
+    const sharedDurationSec =
+      Number(assessment.coding?.totalDurationSeconds) || 3600;
+    const sharedDeadlineAt = new Date(
+      codingStartNow.getTime() + sharedDurationSec * 1000
+    );
+
+    assessment.coding.startedAt = codingStartNow;
+    assessment.coding.overallDeadlineAt = sharedDeadlineAt;
+    assessment.coding.totalDurationSeconds = sharedDurationSec;
+
     if (assessment.coding?.codingSessionId) {
       codingSessionDoc = await CodingSession.findOne({
         sessionId: assessment.coding.codingSessionId,
         user: req.user._id,
       });
       if (codingSessionDoc) {
-        const now = new Date();
-        const limitSec = Number(codingSessionDoc.questionTimeLimitSeconds) || 300;
-        const count = Math.max(codingSessionDoc.questions.length, 1);
         codingSessionDoc.exited = true; // Restored via AssessmentSession, not standalone CodingSession
-        codingSessionDoc.overallDeadlineAt = new Date(
-          now.getTime() + count * limitSec * 1000
-        );
-        if (codingSessionDoc.questions[0] && !codingSessionDoc.questions[0].startedAt) {
-          codingSessionDoc.questions[0].startedAt = now;
-          codingSessionDoc.questions[0].deadlineAt = new Date(
-            now.getTime() + limitSec * 1000
-          );
+        codingSessionDoc.questionTimeLimitSeconds = sharedDurationSec;
+        codingSessionDoc.overallDeadlineAt = sharedDeadlineAt;
+        for (const slot of codingSessionDoc.questions || []) {
+          if (!slot.startedAt) slot.startedAt = codingStartNow;
+          slot.deadlineAt = sharedDeadlineAt;
         }
         await codingSessionDoc.save();
       }
@@ -782,6 +907,16 @@ router.post(
       assessment.coding.score = codingScore;
       assessment.coding.questionResults = questionResults;
       assessment.currentStage = "voice_written";
+      const vwTotal = (assessment.voiceWritten?.questions || []).length;
+      const vwDurationSec =
+        Number(assessment.voiceWritten?.questionDurationSeconds) || 120;
+      assessment.voiceWritten.currentQuestionIndex = 0;
+      assessment.voiceWritten.questionDurationSeconds = vwDurationSec;
+      assessment.voiceWritten.questionDeadlines = Array.from(
+        { length: vwTotal },
+        (_, idx) => (idx === 0 ? new Date(Date.now() + vwDurationSec * 1000) : null)
+      );
+      assessment.markModified("voiceWritten.questionDeadlines");
       await assessment.save();
 
       return res.json({
@@ -796,15 +931,80 @@ router.post(
   }
 );
 
+// POST /api/assessment/:assessmentId/voice-written/question-start - Start 2-min (120s) deadline for a Stage 3 question
+router.post(
+  "/:assessmentId/voice-written/question-start",
+  protect,
+  async (req, res) => {
+    try {
+      const assessment = await AssessmentSession.findOne({
+        assessmentId: String(req.params.assessmentId),
+        user: req.user._id,
+      });
+      if (!assessment) {
+        return res
+          .status(404)
+          .json({ message: "Assessment session not found." });
+      }
+      if (
+        assessment.currentStage !== "voice_written" ||
+        assessment.voiceWritten?.locked
+      ) {
+        return res
+          .status(403)
+          .json({ message: "Written & Voice stage is locked or inactive." });
+      }
+
+      const total = (assessment.voiceWritten?.questions || []).length;
+      const qIdx = Number(req.body?.questionIndex);
+      if (!Number.isInteger(qIdx) || qIdx < 0 || qIdx >= total) {
+        return res.status(400).json({ message: "Invalid question index." });
+      }
+
+      const durationSec =
+        Number(assessment.voiceWritten?.questionDurationSeconds) || 120;
+      const deadlines = Array.from({ length: total }, (_, idx) =>
+        assessment.voiceWritten.questionDeadlines?.[idx]
+          ? new Date(assessment.voiceWritten.questionDeadlines[idx])
+          : null
+      );
+
+      if (!deadlines[qIdx]) {
+        deadlines[qIdx] = new Date(Date.now() + durationSec * 1000);
+      }
+
+      assessment.voiceWritten.currentQuestionIndex = qIdx;
+      assessment.voiceWritten.questionDeadlines = deadlines;
+      assessment.markModified("voiceWritten.questionDeadlines");
+      await assessment.save();
+
+      return res.json({
+        currentQuestionIndex: qIdx,
+        deadlineAt: deadlines[qIdx].toISOString(),
+        questionDeadlines: deadlines.map((d) => (d ? d.toISOString() : null)),
+      });
+    } catch (error) {
+      return res.status(500).json({
+        message: error.message || "Failed to start question timer.",
+      });
+    }
+  }
+);
+
 // POST /api/assessment/:assessmentId/voice-written/answer - Evaluate & lock single Stage 3 answer in MongoDB
 router.post(
   "/:assessmentId/voice-written/answer",
   protect,
   async (req, res) => {
     try {
-      const { questionIndex, answer, answerMethod = "text" } = req.body || {};
+      const {
+        questionIndex,
+        answer,
+        answerMethod = "text",
+        autoSubmitted = false,
+      } = req.body || {};
       const cleanAnswer = String(answer || "").trim();
-      if (!cleanAnswer) {
+      if (!cleanAnswer && !autoSubmitted) {
         return res.status(400).json({
           message: "Please record or type an answer before submitting.",
         });
@@ -849,51 +1049,68 @@ router.post(
       }
 
       let evalResult;
-      try {
-        evalResult = await evaluateSingleWrittenVoiceAnswer({
-          role: assessment.role,
-          difficulty: qSlot.difficulty || assessment.difficulty,
-          category: qSlot.category || "Technical",
-          question: qSlot.question,
-          answer: cleanAnswer,
-        });
-      } catch (aiErr) {
-        const wordCount = cleanAnswer.split(/\s+/).filter(Boolean).length;
-        const fallbackScore = Math.max(
-          40,
-          Math.min(82, 42 + Math.min(40, Math.round(wordCount * 1.1)))
-        );
+      if (!cleanAnswer) {
         evalResult = {
-          score: fallbackScore,
-          feedback: `Response recorded (${wordCount} words). Live Gemini AI evaluator was temporarily unavailable (${aiErr?.message || "fallback scoring used"}).`,
-          relevance:
-            wordCount >= 12
-              ? "Addresses the core prompt directly."
-              : "Short response; expand with role-specific specifics.",
-          clarity:
-            wordCount >= 20
-              ? "Clear explanation structure."
-              : "Brief phrasing; break explanation into structured steps.",
-          communication:
-            answerMethod === "voice"
-              ? "Spoken response captured cleanly."
-              : answerMethod === "mixed"
-              ? "Spoken + edited response captured cleanly."
-              : "Written response recorded.",
-          completeness:
-            wordCount >= 25
-              ? "Good coverage of reasoning and implementation details."
-              : "Could benefit from concrete examples or trade-off analysis.",
-          strengths: [
-            wordCount >= 20
-              ? "Clear articulation of concepts"
-              : "Concise response submitted",
-          ],
+          score: 0,
+          feedback:
+            "Time expired before an answer was provided for this question.",
+          relevance: "No response submitted.",
+          clarity: "No response submitted.",
+          communication: "No response submitted.",
+          completeness: "No response submitted.",
+          strengths: [],
           improvements: [
-            "Include concrete metrics, examples, or architectural trade-offs.",
+            "Aim to provide a structured response within the 2-minute limit.",
           ],
           improvedAnswer: "",
         };
+      } else {
+        try {
+          evalResult = await evaluateSingleWrittenVoiceAnswer({
+            role: assessment.role,
+            difficulty: qSlot.difficulty || assessment.difficulty,
+            category: qSlot.category || "Technical",
+            question: qSlot.question,
+            answer: cleanAnswer,
+          });
+        } catch (aiErr) {
+          const wordCount = cleanAnswer.split(/\s+/).filter(Boolean).length;
+          const fallbackScore = Math.max(
+            40,
+            Math.min(82, 42 + Math.min(40, Math.round(wordCount * 1.1)))
+          );
+          evalResult = {
+            score: fallbackScore,
+            feedback: `Response recorded (${wordCount} words). Live Gemini AI evaluator was temporarily unavailable (${aiErr?.message || "fallback scoring used"}).`,
+            relevance:
+              wordCount >= 12
+                ? "Addresses the core prompt directly."
+                : "Short response; expand with role-specific specifics.",
+            clarity:
+              wordCount >= 20
+                ? "Clear explanation structure."
+                : "Brief phrasing; break explanation into structured steps.",
+            communication:
+              answerMethod === "voice"
+                ? "Spoken response captured cleanly."
+                : answerMethod === "mixed"
+                ? "Spoken + edited response captured cleanly."
+                : "Written response recorded.",
+            completeness:
+              wordCount >= 25
+                ? "Good coverage of reasoning and implementation details."
+                : "Could benefit from concrete examples or trade-off analysis.",
+            strengths: [
+              wordCount >= 20
+                ? "Clear articulation of concepts"
+                : "Concise response submitted",
+            ],
+            improvements: [
+              "Include concrete metrics, examples, or architectural trade-offs.",
+            ],
+            improvedAnswer: "",
+          };
+        }
       }
 
       qSlot.answer = cleanAnswer;

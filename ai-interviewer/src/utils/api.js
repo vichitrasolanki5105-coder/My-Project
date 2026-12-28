@@ -375,15 +375,50 @@ export function completeCodingStageApi(assessmentId) {
   );
 }
 
+export function saveMcqQuestionStateApi(assessmentId, payload) {
+  return apiRequest(
+    `/assessment/${encodeURIComponent(assessmentId)}/mcq/question-state`,
+    {
+      method: "POST",
+      body: payload,
+      auth: true,
+    }
+  );
+}
+
+export function startVoiceWrittenQuestionApi(assessmentId, questionIndex) {
+  return apiRequest(
+    `/assessment/${encodeURIComponent(assessmentId)}/voice-written/question-start`,
+    {
+      method: "POST",
+      body: { questionIndex },
+      auth: true,
+    }
+  );
+}
+
+export function saveCodingDraftApi({
+  codingSessionId,
+  questionIndex,
+  code,
+  language,
+}) {
+  return apiRequest("/coding/save-draft", {
+    method: "POST",
+    body: { codingSessionId, questionIndex, code, language },
+    auth: true,
+  });
+}
+
 export function submitVoiceWrittenAnswerApi(
   assessmentId,
-  { questionIndex, answer, answerMethod }
+  { questionIndex, answer, answerMethod, autoSubmitted = false }
 ) {
   return apiRequest(
     `/assessment/${encodeURIComponent(assessmentId)}/voice-written/answer`,
     {
       method: "POST",
-      body: { questionIndex, answer, answerMethod },
+      body: { questionIndex, answer, answerMethod, autoSubmitted },
       auth: true,
     }
   );

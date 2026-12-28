@@ -37,6 +37,7 @@ import {
   startCodingQuestionApi,
   runCodingTestCasesApi,
   submitCodingSolutionApi,
+  saveCodingDraftApi,
 } from "../utils/api";
 import CodeEditor from "../components/CodeEditor";
 import CodingResultsPanel from "../components/CodingResultsPanel";
@@ -304,7 +305,10 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
             st.language || defaultLang
           );
         }
-        const qLang = st?.language || defaultLang;
+        const qLang = st?.draftLanguage || st?.language || defaultLang;
+        if (st?.draftCode && String(st.draftCode).trim()) {
+          return normalizeCodeFormatting(st.draftCode, qLang);
+        }
         return getFormattedStarter(q, qLang);
       });
     }
@@ -1322,6 +1326,52 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     };
   }, [handleAdvanceOrSubmit]);
 
+  const codingDraftTimerRef = useRef(null);
+  const rawOverallDeadlineAt = details?.overallDeadlineAt || null;
+  const sharedCodingDeadlineMs = rawOverallDeadlineAt
+    ? (() => {
+        const ms = new Date(rawOverallDeadlineAt).getTime();
+        return Number.isFinite(ms) && ms > 0 ? ms : null;
+      })()
+    : null;
+
+  // Accurate timestamp countdown when shared 60-min deadline is active (never resets on question switch)
+  useEffect(() => {
+    if (
+      !isCodingInterview ||
+      !sharedCodingDeadlineMs ||
+      finished ||
+      isPaused ||
+      saving
+    ) {
+      return undefined;
+    }
+
+    const tick = () => {
+      if (submittingRef.current) return;
+      const secsLeft = Math.max(
+        0,
+        Math.ceil((sharedCodingDeadlineMs - Date.now()) / 1000)
+      );
+      overallRemainingRef.current = secsLeft;
+      setOverallTimeRemaining(secsLeft);
+      setTimeRemainingByQuestion((prev) =>
+        prev.map((_, i) => (codingSubmittedRef.current[i] ? 0 : secsLeft))
+      );
+
+      if (secsLeft <= 0 && !overallExpiredRef.current) {
+        overallExpiredRef.current = true;
+        codingTimeoutFnRef.current?.(activeQuestionRef.current, {
+          overallExpired: true,
+        });
+      }
+    };
+
+    tick();
+    const interval = setInterval(tick, 500);
+    return () => clearInterval(interval);
+  }, [finished, isCodingInterview, isPaused, saving, sharedCodingDeadlineMs]);
+
   // Reset expired lock on question change
   useEffect(() => {
     expiredQuestionRef.current = -1;
@@ -1337,7 +1387,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
       if (submittingRef.current) return;
       const idx = activeQuestionRef.current;
 
-      if (isCodingInterview) {
+      if (isCodingInterview && !sharedCodingDeadlineMs) {
         setOverallTimeRemaining((prev) => {
           if (prev <= 0) return prev;
           const nextOverall = Math.max(0, prev - 1);
@@ -1363,6 +1413,10 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
         return next;
       });
 
+      if (isCodingInterview && sharedCodingDeadlineMs) {
+        return;
+      }
+
       setTimeRemainingByQuestion((prev) => {
         const curr = prev[idx] ?? questionTimeLimit;
         if (curr <= 0) return prev;
@@ -1387,7 +1441,14 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [finished, isCodingInterview, isPaused, questionTimeLimit, saving]);
+  }, [
+    finished,
+    isCodingInterview,
+    isPaused,
+    questionTimeLimit,
+    saving,
+    sharedCodingDeadlineMs,
+  ]);
 
   const handleNext = () => handleAdvanceOrSubmit({ autoTriggered: false });
 
@@ -1436,6 +1497,10 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
 
   const handleEndCodingTest = async () => {
     if (saving || submittingRef.current) return;
+    const confirmed = window.confirm(
+      "Are you sure you want to end the Coding Interview? All unsubmitted coding questions will be submitted with their latest saved code."
+    );
+    if (!confirmed) return;
     if (isCodingInterview) {
       for (let i = 0; i < totalQuestions; i += 1) {
         const shouldSubmitSlot =
@@ -1562,11 +1627,47 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     if (isPaused || saving || isCurrentCodingLocked) return;
     if (validationError) setValidationError("");
     if (codingError) setCodingError("");
+    const qIdx = currentQuestion;
+    const langForQ = codingLanguageByQuestion[qIdx] || codingLanguage;
     setAnswers((prev) => {
       const next = [...prev];
-      next[currentQuestion] = newCode;
+      next[qIdx] = newCode;
       return next;
     });
+    if (codingSessionId) {
+      if (codingDraftTimerRef.current) {
+        clearTimeout(codingDraftTimerRef.current);
+      }
+      codingDraftTimerRef.current = setTimeout(() => {
+        saveCodingDraftApi({
+          codingSessionId,
+          questionIndex: qIdx,
+          code: newCode,
+          language: langForQ,
+        }).catch(() => {
+          // Non-fatal background draft save
+        });
+      }, 650);
+    }
+  };
+
+  const handleSelectCodingQuestion = (targetIdx) => {
+    if (targetIdx < 0 || targetIdx >= totalQuestions || targetIdx === currentQuestion) {
+      return;
+    }
+    // Persist current question draft immediately before switching tabs
+    if (codingSessionId && !codingSubmittedRef.current[currentQuestion]) {
+      saveCodingDraftApi({
+        codingSessionId,
+        questionIndex: currentQuestion,
+        code: String(answersRef.current[currentQuestion] || ""),
+        language: codingLangsRef.current[currentQuestion] || codingLanguage,
+      }).catch(() => {});
+    }
+    setValidationError("");
+    setAutoAdvanceNotice("");
+    setCodingError("");
+    setCurrentQuestion(targetIdx);
   };
 
   const handleResetCodingTemplate = () => {
@@ -1979,6 +2080,61 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
       <div className="interview-page coding-assessment-page">
         <div className="coding-assessment-shell">
           {stageHeaderNode}
+          {/* Dual Coding Question Bar: BOTH coding questions visible together */}
+          {totalQuestions > 1 && (
+            <div
+              className="coding-dual-selector-bar"
+              role="tablist"
+              aria-label="Coding Interview Questions"
+            >
+              {questions.map((qObj, idx) => {
+                const isSelected = idx === currentQuestion;
+                const isSubmitted = Boolean(codingSubmittedByQuestion[idx]);
+                const qLang =
+                  codingLanguageByQuestion[idx] || codingLanguage || "javascript";
+                const qSub = codingSubmissions[idx];
+                const hasScore = Number.isFinite(Number(qSub?.passedCount));
+                return (
+                  <button
+                    key={qObj.id || idx}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    className={`coding-dual-q-card ${
+                      isSelected ? "active" : ""
+                    } ${isSubmitted ? "submitted" : ""}`}
+                    onClick={() => handleSelectCodingQuestion(idx)}
+                  >
+                    <div className="coding-dual-q-top">
+                      <strong>
+                        Question {idx + 1}: {qObj.title || `Coding Problem ${idx + 1}`}
+                      </strong>
+                      <span
+                        className={`coding-dual-q-status ${
+                          isSubmitted ? "done" : "open"
+                        }`}
+                      >
+                        {isSubmitted ? "SUBMITTED" : "In Progress"}
+                      </span>
+                    </div>
+                    <div className="coding-dual-q-meta">
+                      <span>{qObj.difficulty || difficulty}</span>
+                      <span>•</span>
+                      <span>{qLang.toUpperCase()}</span>
+                      {hasScore && (
+                        <>
+                          <span>•</span>
+                          <span>
+                            {qSub.passedCount}/{qSub.totalCount} Passed
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {/* 1. TOP HEADER */}
           <header className="coding-ide-topbar">
             <div className="coding-topbar-left">

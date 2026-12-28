@@ -10,6 +10,8 @@ import {
   finishAssessmentApi,
   getAssessmentByIdApi,
   saveMcqDraftApi,
+  saveMcqQuestionStateApi,
+  startVoiceWrittenQuestionApi,
   submitMcqStageApi,
   submitVoiceWrittenAnswerApi,
 } from "../utils/api";
@@ -120,13 +122,44 @@ export default function AssessmentFlow({
     }
   }, [assessmentId, onAuthExpired]);
 
+  const handleSaveMcqQuestionState = useCallback(
+    async (payload) => {
+      if (!assessmentId) return null;
+      try {
+        return await saveMcqQuestionStateApi(assessmentId, payload);
+      } catch (err) {
+        if (err.status === 401 && onAuthExpired) {
+          onAuthExpired();
+        }
+        return null;
+      }
+    },
+    [assessmentId, onAuthExpired]
+  );
+
+  const handleStartVoiceQuestion = useCallback(
+    async (questionIndex) => {
+      if (!assessmentId) return null;
+      try {
+        return await startVoiceWrittenQuestionApi(assessmentId, questionIndex);
+      } catch (err) {
+        if (err.status === 401 && onAuthExpired) {
+          onAuthExpired();
+        }
+        return null;
+      }
+    },
+    [assessmentId, onAuthExpired]
+  );
+
   const handleSubmitVoiceWrittenAnswer = useCallback(
-    async ({ questionIndex, answer, answerMethod }) => {
+    async ({ questionIndex, answer, answerMethod, autoSubmitted = false }) => {
       if (!assessmentId) return null;
       const res = await submitVoiceWrittenAnswerApi(assessmentId, {
         questionIndex,
         answer,
         answerMethod,
+        autoSubmitted,
       });
       if (res?.assessment) {
         setAssessment(res.assessment);
@@ -165,6 +198,7 @@ export default function AssessmentFlow({
         submitting={mcqSubmitting}
         error={mcqError}
         onSaveDraft={handleSaveMcqDraft}
+        onSaveQuestionState={handleSaveMcqQuestionState}
         onSubmitMcq={handleSubmitMcq}
         onExitTest={handleExitTest}
       />
@@ -187,7 +221,12 @@ export default function AssessmentFlow({
         codingSession.config?.codingLanguage || assessment.codingLanguage,
       questionTimeLimitSeconds:
         codingSession.config?.questionTimeLimitSeconds ||
-        assessment.questionTimeLimitSeconds,
+        assessment.coding?.totalDurationSeconds ||
+        3600,
+      overallDeadlineAt:
+        codingSession.config?.overallDeadlineAt ||
+        assessment.coding?.overallDeadlineAt ||
+        null,
       codingSessionId:
         codingSession.codingSessionId || assessment.coding?.codingSessionId,
       questionList: codingSession.questionList || [],
@@ -238,6 +277,7 @@ export default function AssessmentFlow({
     return (
       <VoiceWrittenStage
         assessment={assessment}
+        onStartQuestion={handleStartVoiceQuestion}
         onSubmitAnswer={handleSubmitVoiceWrittenAnswer}
         onFinishStage={handleFinishVoiceWrittenStage}
         onExitTest={handleExitTest}

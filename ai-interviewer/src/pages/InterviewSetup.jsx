@@ -315,10 +315,10 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
           role,
           difficulty,
           codingLanguage,
-          mcqCount: 5,
+          mcqCount: 20,
           codingCount: 2,
           voiceWrittenCount: 4,
-          questionTimeLimitSeconds: clampedTimeLimit,
+          questionTimeLimitSeconds: 3600,
           useResume: Boolean(resume),
           resumeId: resume?.id || resume?._id,
         });
@@ -648,16 +648,16 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
               {isAssessmentType ? (
                 <div className="question-cards-grid">
                   <div className="question-card selected">
-                    <strong>Stage 1: 5 MCQs</strong>
-                    <span>Core concepts &amp; locking</span>
+                    <strong>Stage 1: 20 MCQs</strong>
+                    <span>1 minute per question</span>
                   </div>
                   <div className="question-card selected">
                     <strong>Stage 2: 2 Coding</strong>
-                    <span>10 test cases each ({codingLanguage.toUpperCase()})</span>
+                    <span>60 min shared ({codingLanguage.toUpperCase()})</span>
                   </div>
                   <div className="question-card selected">
                     <strong>Stage 3: 4 Prompts</strong>
-                    <span>AI Voice + Written answers</span>
+                    <span>2 min per question (Voice + Text)</span>
                   </div>
                 </div>
               ) : (
@@ -1023,7 +1023,7 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
                 <span>Questions</span>
                 <strong>
                   {isAssessmentType
-                    ? "5 MCQ + 2 Coding + 4 Voice/Text"
+                    ? "20 MCQ (1m ea) + 2 Coding (60m) + 4 Voice/Text (2m ea)"
                     : `${numericQuestions} Prompts`}
                 </strong>
               </div>
