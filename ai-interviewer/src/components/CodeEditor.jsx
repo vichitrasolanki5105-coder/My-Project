@@ -45,6 +45,7 @@ export default function CodeEditor({
   onReset,
   onRun,
   onSubmit,
+  submitPlacement = "bottom",
 }) {
   const editorHostRef = useRef(null);
   const viewRef = useRef(null);
@@ -337,6 +338,28 @@ export default function CodeEditor({
             {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
             <span>{isFullscreen ? "Exit" : "Fullscreen"}</span>
           </button>
+
+          {onSubmit && submitPlacement === "top" && (
+            <button
+              type="button"
+              className="code-editor-submit-btn"
+              disabled={disabled || running || isSubmittedLocked}
+              onClick={onSubmit}
+            >
+              {running && runningAction === "submit" ? (
+                <Loader2 size={14} className="coding-btn-spin" />
+              ) : (
+                <CheckCircle2 size={14} />
+              )}
+              <span>
+                {isSubmittedLocked
+                  ? "Submitted"
+                  : running && runningAction === "submit"
+                  ? "Submitting..."
+                  : "Submit Code"}
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -352,7 +375,7 @@ export default function CodeEditor({
           Quotes • {lineCount} {lineCount === 1 ? "line" : "lines"}
         </span>
 
-        {(onRun || onSubmit) && (
+        {(onRun || (onSubmit && submitPlacement !== "top")) && (
           <div className="code-editor-actions">
             {onRun && (
               <button
@@ -374,7 +397,7 @@ export default function CodeEditor({
               </button>
             )}
 
-            {onSubmit && (
+            {onSubmit && submitPlacement !== "top" && (
               <button
                 type="button"
                 className="code-editor-submit-btn"

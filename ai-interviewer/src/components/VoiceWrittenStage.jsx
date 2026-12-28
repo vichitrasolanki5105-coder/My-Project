@@ -643,6 +643,13 @@ export default function VoiceWrittenStage({
                     {currentQuestion.topic}
                   </span>
                 )}
+                {currentQuestion.sourceType && (
+                  <span className="stage-chip-topic">
+                    {currentQuestion.sourceType === "resume"
+                      ? "Resume-Based"
+                      : "Topic-Based"}
+                  </span>
+                )}
                 {isCurrentAnswered && (
                   <span className="stage-chip-done">
                     <CheckCircle2 size={12} />

@@ -93,6 +93,48 @@ const DIFFICULTY_OPTIONS = [
   { value: "Easy", desc: "Foundational concepts", tone: "tone-easy" },
   { value: "Medium", desc: "Real-world scenarios", tone: "tone-medium" },
   { value: "Hard", desc: "Deep & challenging", tone: "tone-hard" },
+  { value: "Mixed", desc: "Balanced progression", tone: "tone-medium" },
+];
+
+const MOCK_MODE_OPTIONS = [
+  {
+    value: "resume",
+    title: "Resume-Based",
+    desc: "Questions generated directly from your uploaded resume skills, projects & experience.",
+    icon: FileText,
+  },
+  {
+    value: "topic",
+    title: "Topic-Wise",
+    desc: "Pick one or multiple subjects and difficulty level for focused mock practice.",
+    icon: Layers,
+  },
+  {
+    value: "combined",
+    title: "Combined Mode",
+    desc: "Blends your uploaded resume with selected topics, labeling every question source.",
+    icon: Sparkles,
+  },
+];
+
+const MOCK_TOPIC_OPTIONS = [
+  "Java",
+  "Python",
+  "C++",
+  "JavaScript",
+  "DSA",
+  "DBMS",
+  "Operating System",
+  "Computer Networks",
+  "OOP",
+  "HTML",
+  "CSS",
+  "React",
+  "Node.js",
+  "MongoDB",
+  "Machine Learning",
+  "Artificial Intelligence",
+  "Software Engineering",
 ];
 
 const QUESTION_PRESETS = ["5", "10", "15", "20"];
@@ -130,6 +172,8 @@ function formatFileSize(bytes) {
 export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
   const [role, setRole] = useState("Frontend Developer");
   const [type, setType] = useState("3-Stage Assessment");
+  const [mockMode, setMockMode] = useState("combined");
+  const [selectedTopics, setSelectedTopics] = useState(["JavaScript", "React"]);
   const [difficulty, setDifficulty] = useState("Medium");
   const [questions, setQuestions] = useState("10");
   const [codingLanguage, setCodingLanguage] = useState("javascript");
@@ -298,34 +342,54 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
     }
   };
 
+  const toggleTopic = (topicName) => {
+    setSelectedTopics((prev) =>
+      prev.includes(topicName)
+        ? prev.filter((t) => t !== topicName)
+        : [...prev, topicName]
+    );
+    setError("");
+  };
+
   const handleStart = async () => {
     setLoading(true);
     setError("");
     try {
       if (type === "3-Stage Assessment") {
-        if (questionSource === "resume" && !resume) {
+        if ((mockMode === "resume" || mockMode === "combined") && !resume) {
           setError(
-            "Please select and upload a new PDF resume for this interview, or switch to Role Question Bank."
+            mockMode === "resume"
+              ? "Please upload a PDF resume before starting a Resume-Based Mock Interview."
+              : "Please upload a PDF resume for Combined Mode, or switch to Topic-Wise Mode."
           );
+          setLoading(false);
+          return;
+        }
+        if ((mockMode === "topic" || mockMode === "combined") && selectedTopics.length === 0) {
+          setError("Please select at least one topic before starting.");
           setLoading(false);
           return;
         }
 
         const data = await setupAssessmentApi({
           role,
+          mockMode,
+          selectedTopics: mockMode === "resume" ? [] : selectedTopics,
           difficulty,
           codingLanguage,
           mcqCount: 20,
           codingCount: 2,
           voiceWrittenCount: 4,
           questionTimeLimitSeconds: 3600,
-          useResume: Boolean(resume),
+          useResume: mockMode !== "topic",
           resumeId: resume?.id || resume?._id,
         });
 
         onStart({
           type: "3-Stage Assessment",
           interviewMode: "assessment",
+          mockMode,
+          selectedTopics: mockMode === "resume" ? [] : selectedTopics,
           role,
           difficulty,
           codingLanguage,
@@ -594,6 +658,83 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
                     );
                   })}
                 </div>
+              </div>
+            )}
+
+            {/* Mock Interview Mode Selector (Resume-Based, Topic-Wise, Combined Mode) */}
+            {isAssessmentType && (
+              <div className="setup-block">
+                <div className="setup-block-head">
+                  <h2>
+                    <Sparkles size={19} />
+                    <span>Choose Mock Interview Mode</span>
+                  </h2>
+                  <span className="setup-step-tag">Mode</span>
+                </div>
+
+                <div className="type-cards-grid three-cols">
+                  {MOCK_MODE_OPTIONS.map((modeItem) => {
+                    const Icon = modeItem.icon;
+                    const isSelected = mockMode === modeItem.value;
+                    return (
+                      <button
+                        type="button"
+                        key={modeItem.value}
+                        disabled={loading}
+                        className={`type-card ${isSelected ? "selected" : ""}`}
+                        onClick={() => {
+                          setMockMode(modeItem.value);
+                          setError("");
+                        }}
+                      >
+                        <div className="type-card-top">
+                          <div className="type-card-icon">
+                            <Icon size={18} />
+                          </div>
+                          {isSelected && (
+                            <span className="type-card-check" aria-hidden="true">
+                              <Check size={13} />
+                            </span>
+                          )}
+                        </div>
+                        <strong>{modeItem.title}</strong>
+                        <span>{modeItem.desc}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {(mockMode === "topic" || mockMode === "combined") && (
+                  <div className="setup-topics-wrap">
+                    <div className="setup-topics-head">
+                      <strong>
+                        Select Topics ({selectedTopics.length} selected)
+                      </strong>
+                      {selectedTopics.length > 0 && (
+                        <span>{selectedTopics.join(", ")}</span>
+                      )}
+                    </div>
+                    <div className="setup-topics-chips">
+                      {MOCK_TOPIC_OPTIONS.map((tName) => {
+                        const active = selectedTopics.includes(tName);
+                        return (
+                          <button
+                            key={tName}
+                            type="button"
+                            disabled={loading}
+                            className={`setup-topic-chip ${
+                              active ? "selected" : ""
+                            }`}
+                            onClick={() => toggleTopic(tName)}
+                          >
+                            {active && <Check size={12} />}
+                            <span>{tName}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1051,9 +1192,13 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
                 <span>Question Source</span>
                 <strong>
                   {isAssessmentType
-                    ? resume
-                      ? "Role + Uploaded Resume AI"
-                      : "Role Question Bank (All 3 Stages)"
+                    ? mockMode === "resume"
+                      ? resume
+                        ? `Resume-Based (${resume.fileName})`
+                        : "Resume-Based (Upload Required)"
+                      : mockMode === "topic"
+                      ? `Topic-Wise (${selectedTopics.length} selected)`
+                      : `Combined (${selectedTopics.length} topics + Resume)`
                     : isCodingType
                     ? "Role + Latest Resume AI"
                     : questionSource === "resume"
@@ -1061,6 +1206,12 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
                     : "Role Question Bank"}
                 </strong>
               </div>
+              {isAssessmentType && (mockMode === "topic" || mockMode === "combined") && selectedTopics.length > 0 && (
+                <div className="summary-row">
+                  <span>Selected Topics</span>
+                  <strong>{selectedTopics.slice(0, 4).join(", ")}{selectedTopics.length > 4 ? ` +${selectedTopics.length - 4}` : ""}</strong>
+                </div>
+              )}
               <div className="summary-row">
                 <span>Time Per Question</span>
                 <strong>{formatDurationLabel(clampedTimeLimit)}</strong>

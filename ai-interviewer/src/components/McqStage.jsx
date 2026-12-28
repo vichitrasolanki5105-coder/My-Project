@@ -436,6 +436,13 @@ export default function McqStage({
                   <span className="stage-chip-diff">
                     {currentQ.difficulty || assessment?.difficulty}
                   </span>
+                  {currentQ.sourceType && (
+                    <span className="stage-chip-topic">
+                      {currentQ.sourceType === "resume"
+                        ? "Resume-Based"
+                        : "Topic-Based"}
+                    </span>
+                  )}
                   <span className="stage-chip-diff">1 min timer</span>
                 </div>
 

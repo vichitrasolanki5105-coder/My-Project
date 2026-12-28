@@ -10,6 +10,11 @@ const mcqQuestionItemSchema = new mongoose.Schema(
     options: [{ type: String }],
     correctIndex: { type: Number, required: true, min: 0, max: 3 },
     explanation: { type: String, default: "" },
+    sourceType: {
+      type: String,
+      enum: ["resume", "topic", ""],
+      default: "",
+    },
   },
   { _id: false }
 );
@@ -21,6 +26,11 @@ const voiceWrittenItemSchema = new mongoose.Schema(
     topic: { type: String, default: "" },
     category: { type: String, default: "Technical" },
     difficulty: { type: String, default: "Medium" },
+    sourceType: {
+      type: String,
+      enum: ["resume", "topic", ""],
+      default: "",
+    },
     answer: { type: String, default: "" },
     answerMethod: {
       type: String,
@@ -57,6 +67,15 @@ const assessmentSessionSchema = new mongoose.Schema(
       index: true,
     },
     role: { type: String, required: true, trim: true },
+    mockMode: {
+      type: String,
+      enum: ["resume", "topic", "combined"],
+      default: "combined",
+    },
+    selectedTopics: {
+      type: [String],
+      default: [],
+    },
     difficulty: { type: String, default: "Medium" },
     codingLanguage: { type: String, default: "javascript" },
     questionTimeLimitSeconds: { type: Number, default: 300 },

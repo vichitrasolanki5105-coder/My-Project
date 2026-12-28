@@ -473,6 +473,7 @@ function sanitizeMcqForClient(q, { revealAnswers = false } = {}) {
     topic: q.topic || "",
     difficulty: q.difficulty || "Medium",
     options: Array.isArray(q.options) ? q.options : [],
+    sourceType: q.sourceType || "",
   };
   if (revealAnswers) {
     base.correctIndex = q.correctIndex;
@@ -486,22 +487,54 @@ function getMcqQuestionsForSetup({
   difficulty = "Medium",
   totalQuestions = 20,
   resumeSkills = [],
+  selectedTopics = [],
+  mockMode = "combined",
 } = {}) {
   const count = Math.min(Math.max(Number(totalQuestions) || 20, 1), MCQ_BANK.length);
   const normDiff = String(difficulty || "Medium").trim().toLowerCase();
   const skillSet = new Set(
     (resumeSkills || []).map((s) => String(s || "").trim().toLowerCase())
   );
+  const topicTokens = (selectedTopics || [])
+    .map((t) => String(t || "").trim().toLowerCase())
+    .filter(Boolean);
 
   const scored = MCQ_BANK.map((q) => {
-    let score = 0;
-    if ((q.roles || []).includes(role)) score += 15;
-    if (String(q.difficulty || "").toLowerCase() === normDiff) score += 6;
-    for (const s of q.skills || []) {
-      if (skillSet.has(s.toLowerCase())) score += 8;
+    let resumeScore = 0;
+    let topicScore = 0;
+    const hay = `${q.topic} ${q.question} ${(q.skills || []).join(" ")}`.toLowerCase();
+
+    if ((q.roles || []).includes(role)) topicScore += 6;
+    if (normDiff !== "mixed" && String(q.difficulty || "").toLowerCase() === normDiff) {
+      topicScore += 6;
     }
-    score += Math.random() * 1.5;
-    return { q, score };
+    for (const s of q.skills || []) {
+      if (skillSet.has(s.toLowerCase())) resumeScore += 10;
+    }
+    for (const t of topicTokens) {
+      const first = t.split(" ")[0];
+      if (hay.includes(t) || (first.length >= 2 && hay.includes(first))) {
+        topicScore += 12;
+      }
+    }
+
+    const totalScore =
+      mockMode === "resume"
+        ? resumeScore * 1.4 + topicScore * 0.4 + Math.random() * 1.5
+        : mockMode === "topic"
+        ? topicScore * 1.4 + Math.random() * 1.5
+        : resumeScore * 1.3 + topicScore * 1.0 + Math.random() * 1.5;
+
+    const sourceType =
+      mockMode === "resume"
+        ? "resume"
+        : mockMode === "topic"
+        ? "topic"
+        : resumeScore > 0
+        ? "resume"
+        : "topic";
+
+    return { q, score: totalScore, sourceType };
   });
 
   scored.sort((a, b) => b.score - a.score);
@@ -514,6 +547,7 @@ function getMcqQuestionsForSetup({
     options: item.q.options,
     correctIndex: item.q.correctIndex,
     explanation: item.q.explanation,
+    sourceType: item.sourceType,
   }));
 }
 

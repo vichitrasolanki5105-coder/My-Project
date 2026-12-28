@@ -46,6 +46,10 @@ function serializeAssessmentForClient(assessment, codingSessionDoc = null) {
   return {
     assessmentId: assessment.assessmentId,
     role: assessment.role,
+    mockMode: assessment.mockMode || "combined",
+    selectedTopics: Array.isArray(assessment.selectedTopics)
+      ? assessment.selectedTopics
+      : [],
     difficulty: assessment.difficulty,
     codingLanguage: assessment.codingLanguage,
     questionTimeLimitSeconds: assessment.questionTimeLimitSeconds,
@@ -146,6 +150,7 @@ function serializeAssessmentForClient(assessment, codingSessionDoc = null) {
         topic: q.topic || "",
         category: q.category || "Technical",
         difficulty: q.difficulty || assessment.difficulty,
+        sourceType: q.sourceType || "",
         answer: q.answer || "",
         answerMethod: q.answerMethod || "",
         answered: Boolean(q.answered),
@@ -169,13 +174,44 @@ function serializeAssessmentForClient(assessment, codingSessionDoc = null) {
 router.post("/setup", protect, async (req, res) => {
   try {
     const role = String(req.body?.role || "Full Stack Developer").trim();
-    const difficulty = ["Easy", "Medium", "Hard"].includes(req.body?.difficulty)
+    const rawMockMode = String(req.body?.mockMode || "").trim().toLowerCase();
+    const isExplicitMode = ["resume", "topic", "combined"].includes(rawMockMode);
+    const mockMode = isExplicitMode
+      ? rawMockMode
+      : req.body?.useResume !== false
+      ? "resume"
+      : "topic";
+    const selectedTopics = Array.isArray(req.body?.selectedTopics)
+      ? Array.from(
+          new Set(
+            req.body.selectedTopics
+              .map((t) => String(t || "").trim())
+              .filter(Boolean)
+          )
+        )
+      : [];
+    const difficulty = ["Easy", "Medium", "Hard", "Mixed"].includes(
+      req.body?.difficulty
+    )
       ? req.body.difficulty
       : "Medium";
+    const aiDifficulty = difficulty === "Mixed" ? "Medium" : difficulty;
     const codingLanguage = normalizeLanguage(
       req.body?.language || req.body?.codingLanguage || "javascript"
     );
-    const useResume = req.body?.useResume !== false;
+    const useResume =
+      mockMode === "topic" ? false : req.body?.useResume !== false;
+
+    if (isExplicitMode && mockMode === "topic" && selectedTopics.length === 0) {
+      return res.status(400).json({
+        message: "Please select at least one topic for Topic-Wise Mock Interview.",
+      });
+    }
+    if (isExplicitMode && mockMode === "combined" && selectedTopics.length === 0) {
+      return res.status(400).json({
+        message: "Please select at least one topic for Combined Mock Interview.",
+      });
+    }
 
     const mcqCount = Math.min(Math.max(Number(req.body?.mcqCount) || 20, 3), 25);
     const codingCount = Math.min(
@@ -213,7 +249,24 @@ router.post("/setup", protect, async (req, res) => {
         .lean(),
     ]);
 
-    const latestResume = requestedResume || latestFallbackResume || null;
+    const latestResume =
+      mockMode === "topic"
+        ? null
+        : requestedResume || latestFallbackResume || null;
+
+    if (mockMode === "resume" && !latestResume) {
+      return res.status(400).json({
+        message:
+          "Please upload a PDF resume before starting a Resume-Based Mock Interview.",
+      });
+    }
+    if (mockMode === "combined" && !latestResume) {
+      return res.status(400).json({
+        message:
+          "Please upload a PDF resume to combine with your selected topics.",
+      });
+    }
+
     const resumeSignals = latestResume
       ? extractResumeSignals({
           resumeText: latestResume.extractedText || "",
@@ -222,6 +275,13 @@ router.post("/setup", protect, async (req, res) => {
           resumeExperience: latestResume.experience || [],
         })
       : { skills: [], projects: [], experience: [], hasResume: false };
+
+    const effectiveSkillsForAi =
+      mockMode === "topic"
+        ? selectedTopics
+        : mockMode === "combined"
+        ? Array.from(new Set([...resumeSignals.skills, ...selectedTopics]))
+        : resumeSignals.skills;
 
     const excludedCodingTitles = [];
     for (const past of pastCoding) {
@@ -238,15 +298,29 @@ router.post("/setup", protect, async (req, res) => {
         if (hasValidGeminiKey()) {
           try {
             const aiMcqs = await generatePersonalizedMcqQuestions({
-              role,
-              difficulty,
+              role:
+                selectedTopics.length > 0 && mockMode !== "resume"
+                  ? `${role} (Focus: ${selectedTopics.join(", ")})`
+                  : role,
+              difficulty: aiDifficulty,
               totalQuestions: mcqCount,
               resumeText: latestResume?.extractedText || "",
-              resumeSkills: resumeSignals.skills,
+              resumeSkills: effectiveSkillsForAi,
               resumeProjects: resumeSignals.projects,
             });
             generatedWithAI = true;
-            return aiMcqs;
+            return aiMcqs.map((q, idx) => ({
+              ...q,
+              index: idx,
+              sourceType:
+                mockMode === "resume"
+                  ? "resume"
+                  : mockMode === "topic"
+                  ? "topic"
+                  : idx % 2 === 0
+                  ? "resume"
+                  : "topic",
+            }));
           } catch (err) {
             console.warn("[Assessment Setup] MCQ fallback:", err?.message || err);
           }
@@ -255,7 +329,9 @@ router.post("/setup", protect, async (req, res) => {
           role,
           difficulty,
           totalQuestions: mcqCount,
-          resumeSkills: resumeSignals.skills,
+          resumeSkills: mockMode === "topic" ? [] : resumeSignals.skills,
+          selectedTopics,
+          mockMode,
         });
       })(),
       (async () => {
@@ -263,12 +339,15 @@ router.post("/setup", protect, async (req, res) => {
         if (hasValidGeminiKey()) {
           try {
             const aiChallenges = await generatePersonalizedCodingQuestions({
-              role,
-              difficulty,
+              role:
+                selectedTopics.length > 0 && mockMode !== "resume"
+                  ? `${role} (${selectedTopics.slice(0, 4).join(", ")})`
+                  : role,
+              difficulty: aiDifficulty,
               language: codingLanguage,
               totalQuestions: codingCount,
               resumeText: latestResume?.extractedText || "",
-              resumeSkills: resumeSignals.skills,
+              resumeSkills: effectiveSkillsForAi,
               resumeProjects: resumeSignals.projects,
               resumeExperience: resumeSignals.experience,
               excludedTitles: excludedCodingTitles,
@@ -324,15 +403,29 @@ router.post("/setup", protect, async (req, res) => {
         if (hasValidGeminiKey()) {
           try {
             const aiVw = await generateVoiceWrittenStageQuestions({
-              role,
-              difficulty,
+              role:
+                selectedTopics.length > 0 && mockMode !== "resume"
+                  ? `${role} (Focus: ${selectedTopics.join(", ")})`
+                  : role,
+              difficulty: aiDifficulty,
               totalQuestions: voiceWrittenCount,
               resumeText: latestResume?.extractedText || "",
-              resumeSkills: resumeSignals.skills,
+              resumeSkills: effectiveSkillsForAi,
               resumeProjects: resumeSignals.projects,
             });
             generatedWithAI = true;
-            return aiVw;
+            return aiVw.map((q, idx) => ({
+              ...q,
+              index: idx,
+              sourceType:
+                mockMode === "resume"
+                  ? "resume"
+                  : mockMode === "topic"
+                  ? "topic"
+                  : idx % 2 === 0
+                  ? "resume"
+                  : "topic",
+            }));
           } catch (err) {
             console.warn("[Assessment Setup] Stage 3 fallback:", err?.message || err);
           }
@@ -342,24 +435,41 @@ router.post("/setup", protect, async (req, res) => {
         const techList = getQuestionsForSetup({
           role,
           type: "Technical",
-          difficulty,
+          difficulty: aiDifficulty,
           totalQuestions: techCount,
-        }).map((qText) => ({
+        }).map((qText, idx) => ({
           question: typeof qText === "string" ? qText : String(qText?.question || ""),
-          topic: role,
+          topic:
+            selectedTopics[idx % selectedTopics.length] || role,
           category: "Technical",
-          difficulty,
+          difficulty: aiDifficulty,
+          sourceType:
+            mockMode === "resume"
+              ? "resume"
+              : mockMode === "topic"
+              ? "topic"
+              : idx % 2 === 0
+              ? "resume"
+              : "topic",
         }));
         const hrList = getQuestionsForSetup({
           role,
           type: "HR",
-          difficulty,
+          difficulty: aiDifficulty,
           totalQuestions: hrCount,
-        }).map((qText) => ({
+        }).map((qText, idx) => ({
           question: typeof qText === "string" ? qText : String(qText?.question || ""),
           topic: "Behavioral & HR",
           category: "HR",
-          difficulty,
+          difficulty: aiDifficulty,
+          sourceType:
+            mockMode === "resume"
+              ? "resume"
+              : mockMode === "topic"
+              ? "topic"
+              : idx % 2 === 0
+              ? "resume"
+              : "topic",
         }));
 
         return [...techList, ...hrList].slice(0, voiceWrittenCount).map((q, idx) => ({
@@ -389,9 +499,12 @@ router.post("/setup", protect, async (req, res) => {
     ]);
 
     const codingSessionId = `cs-${crypto.randomUUID()}`;
-    const notice = latestResume
-      ? `Personalized using your latest resume (${latestResume.fileName}) and ${role} role.`
-      : `Tailored for ${role} (${difficulty} level). Upload a PDF resume for personalized prompts.`;
+    const notice =
+      mockMode === "resume"
+        ? `Resume-Based Mock Interview personalized from your resume (${latestResume.fileName}).`
+        : mockMode === "topic"
+        ? `Topic-Wise Mock Interview focused on: ${selectedTopics.join(", ")} (${difficulty}).`
+        : `Combined Mock Interview using your resume (${latestResume.fileName}) and topics: ${selectedTopics.join(", ")}.`;
 
     // Create linked CodingSession with clocks unstarted until Stage 1 (MCQ) completes
     const codingSlots = codingResult.map((q, idx) => ({
@@ -449,6 +562,8 @@ router.post("/setup", protect, async (req, res) => {
       assessmentId,
       user: req.user._id,
       role,
+      mockMode,
+      selectedTopics,
       difficulty,
       codingLanguage,
       questionTimeLimitSeconds,
@@ -1497,6 +1612,10 @@ router.post(
         type: "3-Stage Assessment",
         difficulty: assessment.difficulty,
         interviewMode: "assessment",
+        mockMode: assessment.mockMode || "combined",
+        selectedTopics: Array.isArray(assessment.selectedTopics)
+          ? assessment.selectedTopics
+          : [],
         codingLanguage: assessment.codingLanguage,
         assessmentId: assessment.assessmentId,
         stageReport,

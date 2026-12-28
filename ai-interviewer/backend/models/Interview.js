@@ -106,6 +106,16 @@ const interviewSchema = new mongoose.Schema(
       default: "text",
       trim: true,
     },
+    mockMode: {
+      type: String,
+      enum: ["resume", "topic", "combined", ""],
+      default: "",
+      trim: true,
+    },
+    selectedTopics: {
+      type: [String],
+      default: [],
+    },
     assessmentId: {
       type: String,
       default: "",

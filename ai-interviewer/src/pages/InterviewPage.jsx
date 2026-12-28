@@ -2523,6 +2523,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                 onReset={handleResetCodingTemplate}
                 onRun={() => handleRunCode({ useCustomInput: false })}
                 onSubmit={handleSubmitCodingSolution}
+                submitPlacement="top"
               />
 
               {codingError && (
