@@ -927,7 +927,9 @@ export default function Dashboard({
                         {item.type || "Technical"} •{" "}
                         {item.difficulty || "Medium"} •{" "}
                         {item.totalQuestions || 5} Qs
-                        {item.interviewMode === "voice"
+                        {item.interviewMode === "assessment"
+                          ? ` • 3-Stage Assessment (${item.codingLanguage || "js"})`
+                          : item.interviewMode === "voice"
                           ? " • Voice"
                           : item.interviewMode === "coding"
                           ? ` • Coding (${item.codingLanguage || "js"})`
@@ -1012,6 +1014,37 @@ export default function Dashboard({
                 </>
               )}
             </p>
+
+            {selectedInterview.stageReport && (
+              <div className="dash-modal-stage-grid">
+                <div className="dash-stage-chip">
+                  <small>Stage 1 • MCQ</small>
+                  <strong>{selectedInterview.stageReport.mcq?.score ?? 0}%</strong>
+                  <span>
+                    {selectedInterview.stageReport.mcq?.correctCount ?? 0}/
+                    {selectedInterview.stageReport.mcq?.totalQuestions ?? 0} correct
+                  </span>
+                </div>
+                <div className="dash-stage-chip">
+                  <small>Stage 2 • Coding</small>
+                  <strong>{selectedInterview.stageReport.coding?.score ?? 0}%</strong>
+                  <span>
+                    {selectedInterview.stageReport.coding?.passedTests ?? 0}/
+                    {selectedInterview.stageReport.coding?.totalTests ?? 0} tests
+                  </span>
+                </div>
+                <div className="dash-stage-chip">
+                  <small>Stage 3 • Voice &amp; Written</small>
+                  <strong>
+                    {selectedInterview.stageReport.voiceWritten?.score ?? 0}%
+                  </strong>
+                  <span>
+                    {selectedInterview.stageReport.voiceWritten?.answeredCount ?? 0}/
+                    {selectedInterview.stageReport.voiceWritten?.totalQuestions ?? 0} answered
+                  </span>
+                </div>
+              </div>
+            )}
 
             {selectedInterview.aiFeedback?.summary && (
               <div className="dash-modal-ai-box">

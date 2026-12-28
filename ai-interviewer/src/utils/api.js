@@ -244,6 +244,8 @@ export function startCodingQuestionApi({
 }
 
 export function runCodingTestCasesApi({
+  codingSessionId,
+  questionIndex,
   questionId,
   language,
   code,
@@ -251,7 +253,14 @@ export function runCodingTestCasesApi({
 }) {
   return apiRequest("/coding/run", {
     method: "POST",
-    body: { questionId, language, code, customInput },
+    body: {
+      codingSessionId,
+      questionIndex,
+      questionId,
+      language,
+      code,
+      customInput,
+    },
     auth: true,
   });
 }
@@ -297,6 +306,92 @@ export function getCodingSessionByIdApi(sessionId) {
 export function exitCodingSessionApi(sessionId) {
   return apiRequest(
     `/coding/session/${encodeURIComponent(sessionId)}/exit`,
+    {
+      method: "POST",
+      auth: true,
+    }
+  );
+}
+
+// ===== 3-Stage Assessment APIs =====
+export function setupAssessmentApi(payload) {
+  return apiRequest("/assessment/setup", {
+    method: "POST",
+    body: payload,
+    auth: true,
+  });
+}
+
+export function getActiveAssessmentApi() {
+  return apiRequest("/assessment/active", {
+    method: "GET",
+    auth: true,
+  });
+}
+
+export function getAssessmentByIdApi(assessmentId) {
+  return apiRequest(`/assessment/${encodeURIComponent(assessmentId)}`, {
+    method: "GET",
+    auth: true,
+  });
+}
+
+export function exitAssessmentApi(assessmentId) {
+  return apiRequest(`/assessment/${encodeURIComponent(assessmentId)}/exit`, {
+    method: "POST",
+    auth: true,
+  });
+}
+
+export function saveMcqDraftApi(assessmentId, answers) {
+  return apiRequest(
+    `/assessment/${encodeURIComponent(assessmentId)}/mcq/draft`,
+    {
+      method: "POST",
+      body: { answers },
+      auth: true,
+    }
+  );
+}
+
+export function submitMcqStageApi(assessmentId, answers) {
+  return apiRequest(
+    `/assessment/${encodeURIComponent(assessmentId)}/mcq/submit`,
+    {
+      method: "POST",
+      body: { answers },
+      auth: true,
+    }
+  );
+}
+
+export function completeCodingStageApi(assessmentId) {
+  return apiRequest(
+    `/assessment/${encodeURIComponent(assessmentId)}/coding/complete-stage`,
+    {
+      method: "POST",
+      auth: true,
+    }
+  );
+}
+
+export function submitVoiceWrittenAnswerApi(
+  assessmentId,
+  { questionIndex, answer, answerMethod }
+) {
+  return apiRequest(
+    `/assessment/${encodeURIComponent(assessmentId)}/voice-written/answer`,
+    {
+      method: "POST",
+      body: { questionIndex, answer, answerMethod },
+      auth: true,
+    }
+  );
+}
+
+export function finishAssessmentApi(assessmentId) {
+  return apiRequest(
+    `/assessment/${encodeURIComponent(assessmentId)}/voice-written/finish`,
     {
       method: "POST",
       auth: true,

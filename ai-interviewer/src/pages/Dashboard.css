@@ -1085,3 +1085,43 @@
   flex-shrink: 0;
   margin-top: 2px;
 }
+
+.dash-modal-stage-grid {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dash-stage-chip {
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(139, 92, 246, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dash-stage-chip small {
+  color: #a78bfa;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.dash-stage-chip strong {
+  color: #ffffff;
+  font-size: 20px;
+}
+
+.dash-stage-chip span {
+  color: #9e98bc;
+  font-size: 12px;
+}
+
+@media (max-width: 600px) {
+  .dash-modal-stage-grid {
+    grid-template-columns: 1fr;
+  }
+}

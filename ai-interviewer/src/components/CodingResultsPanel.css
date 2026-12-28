@@ -797,3 +797,332 @@
     grid-column: 2;
   }
 }
+
+
+/* ===== Sample & Actual Test Case Panel (Cyan/Blue Table Design) ===== */
+.tc-panel-v2 {
+  background: #0a101d;
+  border: 1px solid #1d2a42;
+}
+
+.tc-panel-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  background: #0d1526;
+  border-bottom: 1px solid #1d2a42;
+}
+
+.tc-panel-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tc-panel-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 15px;
+  border-radius: 8px;
+  background: #09101d;
+  border: 1px solid #1e2d45;
+  color: #94a3b8;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.tc-panel-tab:hover {
+  color: #e0f2fe;
+  border-color: rgba(6, 182, 212, 0.55);
+}
+
+.tc-panel-tab.active {
+  background: rgba(6, 182, 212, 0.16);
+  border-color: rgba(34, 211, 238, 0.72);
+  color: #ecfeff;
+  box-shadow: 0 0 0 1px rgba(6, 182, 212, 0.18) inset;
+}
+
+.tc-tab-count {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.tc-tab-count.pass {
+  background: rgba(34, 197, 94, 0.2);
+  color: #4ade80;
+}
+
+.tc-tab-count.fail {
+  background: rgba(239, 68, 68, 0.2);
+  color: #f87171;
+}
+
+.tc-panel-run-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #06b6d4, #2563eb);
+  border: 1px solid rgba(103, 232, 249, 0.45);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.tc-panel-run-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+}
+
+.tc-panel-run-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.tc-panel-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tc-tab-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tc-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 28px 16px;
+  border-radius: 10px;
+  background: #0d1526;
+  border: 1px dashed rgba(56, 189, 248, 0.35);
+  color: #94a3b8;
+  text-align: center;
+}
+
+.tc-empty-state svg {
+  color: #38bdf8;
+}
+
+.tc-empty-state p {
+  margin: 0;
+  font-size: 14px;
+  color: #cbd5e1;
+}
+
+.tc-empty-state span {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.tc-counter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 9px 14px;
+  border-radius: 9px;
+  background: #0d1526;
+  border: 1px solid #1e2d45;
+}
+
+.tc-counter-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.tc-counter-badges {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tc-counter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.tc-counter-pill.pass {
+  color: #4ade80;
+}
+
+.tc-counter-pill.fail {
+  color: #f87171;
+}
+
+.tc-counter-divider {
+  color: #334155;
+}
+
+.tc-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 10px;
+  border: 1px solid rgba(14, 165, 233, 0.35);
+}
+
+.tc-results-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  background: #080e1a;
+}
+
+.tc-results-table thead tr {
+  background: linear-gradient(90deg, #0c4a6e, #0e7490);
+}
+
+.tc-results-table th {
+  text-align: left;
+  padding: 11px 13px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #e0f2fe;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.4);
+  white-space: nowrap;
+}
+
+.tc-results-table td {
+  padding: 11px 13px;
+  vertical-align: top;
+  border-bottom: 1px solid #162238;
+  color: #e2e8f0;
+}
+
+.tc-results-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.tc-results-table tbody tr.row-pass:hover {
+  background: rgba(34, 197, 94, 0.06);
+}
+
+.tc-results-table tbody tr.row-fail:hover {
+  background: rgba(239, 68, 68, 0.06);
+}
+
+.tc-cell-name {
+  font-weight: 600;
+  white-space: nowrap;
+  color: #f8fafc;
+}
+
+.tc-actual-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tc-actual-label svg {
+  color: #38bdf8;
+}
+
+.tc-cell-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  white-space: nowrap;
+  color: #cbd5e1;
+}
+
+.tc-cell-status {
+  color: #cbd5e1;
+  min-width: 120px;
+}
+
+.tc-cell-pre {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #0d1526;
+  border: 1px solid #1e293b;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-width: 240px;
+}
+
+.tc-cell-pre.out-pass {
+  border-color: rgba(34, 197, 94, 0.4);
+  color: #bbf7d0;
+}
+
+.tc-cell-pre.out-fail {
+  border-color: rgba(239, 68, 68, 0.4);
+  color: #fecaca;
+}
+
+.tc-cell-stderr {
+  margin: 6px 0 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #fca5a5;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  max-width: 260px;
+}
+
+.tc-verdict-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 58px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.tc-verdict-badge.pass {
+  background: rgba(34, 197, 94, 0.18);
+  border: 1px solid rgba(34, 197, 94, 0.55);
+  color: #4ade80;
+}
+
+.tc-verdict-badge.fail {
+  background: rgba(239, 68, 68, 0.18);
+  border: 1px solid rgba(239, 68, 68, 0.55);
+  color: #f87171;
+}
+
+@media (max-width: 680px) {
+  .tc-panel-topbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .tc-panel-run-btn {
+    justify-content: center;
+  }
+}

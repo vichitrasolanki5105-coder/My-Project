@@ -30,6 +30,7 @@ import {
 import {
   setupInterviewApi,
   setupCodingInterviewApi,
+  setupAssessmentApi,
   uploadResumeApi,
   deleteResumeApi,
   generateResumeQuestionsApi,
@@ -55,6 +56,12 @@ const ROLE_OPTIONS = [
 ];
 
 const TYPE_OPTIONS = [
+  {
+    value: "3-Stage Assessment",
+    title: "3-Stage Assessment",
+    desc: "Stage 1 MCQ -> Stage 2 Coding -> Stage 3 Voice & Written",
+    icon: Sparkles,
+  },
   {
     value: "Technical",
     title: "Technical",
@@ -122,13 +129,11 @@ function formatFileSize(bytes) {
 
 export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
   const [role, setRole] = useState("Frontend Developer");
-  const [type, setType] = useState("Technical");
+  const [type, setType] = useState("3-Stage Assessment");
   const [difficulty, setDifficulty] = useState("Medium");
   const [questions, setQuestions] = useState("10");
   const [codingLanguage, setCodingLanguage] = useState("javascript");
-  const [questionTimeLimitSeconds, setQuestionTimeLimitSeconds] = useState(
-    DEFAULT_QUESTION_TIME_SECONDS
-  );
+  const [questionTimeLimitSeconds, setQuestionTimeLimitSeconds] = useState(300);
 
   const [answerMode, setAnswerMode] = useState("text");
   const [questionSource, setQuestionSource] = useState("standard");
@@ -164,6 +169,7 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
     }
   };
 
+  const isAssessmentType = type === "3-Stage Assessment";
   const isCodingType = type === "Coding";
   const maxQuestionCount = isCodingType ? 8 : 20;
   const activePresets = isCodingType ? CODING_QUESTION_PRESETS : QUESTION_PRESETS;
@@ -172,7 +178,9 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
     maxQuestionCount
   );
   const clampedTimeLimit = clampQuestionTimeLimit(questionTimeLimitSeconds);
-  const maxDurationSeconds = numericQuestions * clampedTimeLimit;
+  const maxDurationSeconds = isAssessmentType
+    ? 2 * clampedTimeLimit
+    : numericQuestions * clampedTimeLimit;
 
   const handleTypeSelect = (nextType) => {
     setType(nextType);
@@ -183,7 +191,9 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
         return n >= 1 && n <= 8 && prev !== "10" ? prev : "3";
       });
       setQuestionTimeLimitSeconds(300);
-    } else if (type === "Coding") {
+    } else if (nextType === "3-Stage Assessment") {
+      setQuestionTimeLimitSeconds(300);
+    } else if (type === "Coding" || type === "3-Stage Assessment") {
       setQuestions("10");
       setQuestionTimeLimitSeconds(DEFAULT_QUESTION_TIME_SECONDS);
     }
@@ -292,6 +302,38 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
     setLoading(true);
     setError("");
     try {
+      if (type === "3-Stage Assessment") {
+        if (questionSource === "resume" && !resume) {
+          setError(
+            "Please select and upload a new PDF resume for this interview, or switch to Role Question Bank."
+          );
+          setLoading(false);
+          return;
+        }
+
+        const data = await setupAssessmentApi({
+          role,
+          difficulty,
+          codingLanguage,
+          mcqCount: 5,
+          codingCount: 2,
+          voiceWrittenCount: 4,
+          questionTimeLimitSeconds: clampedTimeLimit,
+          useResume: Boolean(resume),
+          resumeId: resume?.id || resume?._id,
+        });
+
+        onStart({
+          type: "3-Stage Assessment",
+          interviewMode: "assessment",
+          role,
+          difficulty,
+          codingLanguage,
+          assessment: data.assessment,
+        });
+        return;
+      }
+
       if (type === "Coding") {
         const data = await setupCodingInterviewApi({
           role,
@@ -489,7 +531,7 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
                 <span className="setup-step-tag">Step 2</span>
               </div>
 
-              <div className="type-cards-grid three-cols">
+              <div className="type-cards-grid">
                 {TYPE_OPTIONS.map((item) => {
                   const Icon = item.icon;
                   const isSelected = type === item.value;
@@ -519,12 +561,16 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
               </div>
             </div>
 
-            {isCodingType && (
+            {(isCodingType || isAssessmentType) && (
               <div className="setup-block">
                 <div className="setup-block-head">
                   <h2>
                     <Terminal size={19} />
-                    <span>Programming Language</span>
+                    <span>
+                      {isAssessmentType
+                        ? "Stage 2 Coding Language"
+                        : "Programming Language"}
+                    </span>
                   </h2>
                   <span className="setup-step-tag">Coding</span>
                 </div>
@@ -585,67 +631,90 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
               </div>
             </div>
 
-            {/* Step 4: Number of Questions (1-20) */}
+            {/* Step 4: Number of Questions (1-20) or Assessment Timer */}
             <div className="setup-block">
               <div className="setup-block-head">
                 <h2>
                   <ListChecks size={19} />
-                  <span>Number of Questions (1–20)</span>
+                  <span>
+                    {isAssessmentType
+                      ? "Assessment Structure & Coding Timer"
+                      : "Number of Questions (1–20)"}
+                  </span>
                 </h2>
                 <span className="setup-step-tag">Step 4</span>
               </div>
 
-              <div className="question-cards-grid">
-                {activePresets.map((preset) => {
-                  const isSelected = String(numericQuestions) === preset;
-                  const mins = `~${Math.max(
-                    2,
-                    Math.round((Number(preset) * clampedTimeLimit) / 60)
-                  )} min`;
-                  return (
-                    <button
-                      type="button"
-                      key={preset}
-                      disabled={loading}
-                      className={`question-card ${isSelected ? "selected" : ""}`}
-                      onClick={() => setQuestions(preset)}
-                    >
-                      <strong>
-                        {preset} {isCodingType ? "Problems" : "Questions"}
-                      </strong>
-                      <span>
-                        <Clock size={12} />
-                        {mins}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+              {isAssessmentType ? (
+                <div className="question-cards-grid">
+                  <div className="question-card selected">
+                    <strong>Stage 1: 5 MCQs</strong>
+                    <span>Core concepts &amp; locking</span>
+                  </div>
+                  <div className="question-card selected">
+                    <strong>Stage 2: 2 Coding</strong>
+                    <span>10 test cases each ({codingLanguage.toUpperCase()})</span>
+                  </div>
+                  <div className="question-card selected">
+                    <strong>Stage 3: 4 Prompts</strong>
+                    <span>AI Voice + Written answers</span>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="question-cards-grid">
+                    {activePresets.map((preset) => {
+                      const isSelected = String(numericQuestions) === preset;
+                      const mins = `~${Math.max(
+                        2,
+                        Math.round((Number(preset) * clampedTimeLimit) / 60)
+                      )} min`;
+                      return (
+                        <button
+                          type="button"
+                          key={preset}
+                          disabled={loading}
+                          className={`question-card ${isSelected ? "selected" : ""}`}
+                          onClick={() => setQuestions(preset)}
+                        >
+                          <strong>
+                            {preset} {isCodingType ? "Problems" : "Questions"}
+                          </strong>
+                          <span>
+                            <Clock size={12} />
+                            {mins}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
-              <div className="question-custom-row">
-                <label htmlFor="custom-question-count">
-                  Custom count (1–{maxQuestionCount}):
-                </label>
-                <input
-                  id="custom-question-count"
-                  type="range"
-                  min="1"
-                  max={maxQuestionCount}
-                  disabled={loading}
-                  value={numericQuestions}
-                  onChange={(e) => handleQuestionCountInput(e.target.value)}
-                />
-                <input
-                  type="number"
-                  min="1"
-                  max={maxQuestionCount}
-                  aria-label="Custom number of questions"
-                  disabled={loading}
-                  value={numericQuestions}
-                  onChange={(e) => handleQuestionCountInput(e.target.value)}
-                  className="question-number-input"
-                />
-              </div>
+                  <div className="question-custom-row">
+                    <label htmlFor="custom-question-count">
+                      Custom count (1–{maxQuestionCount}):
+                    </label>
+                    <input
+                      id="custom-question-count"
+                      type="range"
+                      min="1"
+                      max={maxQuestionCount}
+                      disabled={loading}
+                      value={numericQuestions}
+                      onChange={(e) => handleQuestionCountInput(e.target.value)}
+                    />
+                    <input
+                      type="number"
+                      min="1"
+                      max={maxQuestionCount}
+                      aria-label="Custom number of questions"
+                      disabled={loading}
+                      value={numericQuestions}
+                      onChange={(e) => handleQuestionCountInput(e.target.value)}
+                      className="question-number-input"
+                    />
+                  </div>
+                </>
+              )}
 
               <div className="time-limit-section">
                 <div className="time-limit-head">
@@ -707,8 +776,8 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
               </div>
             </div>
 
-            {/* Step 5: Answer Mode (Text vs Voice) for non-Coding interviews */}
-            {!isCodingType && (
+            {/* Step 5: Answer Mode (Text vs Voice) for standalone Text/HR interviews */}
+            {!isCodingType && !isAssessmentType && (
               <div className="setup-block">
                 <div className="setup-block-head">
                   <h2>
@@ -952,12 +1021,22 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
               </div>
               <div className="summary-row">
                 <span>Questions</span>
-                <strong>{numericQuestions} Prompts</strong>
+                <strong>
+                  {isAssessmentType
+                    ? "5 MCQ + 2 Coding + 4 Voice/Text"
+                    : `${numericQuestions} Prompts`}
+                </strong>
               </div>
               <div className="summary-row">
                 <span>Answer Mode</span>
                 <strong>
-                  {isCodingType
+                  {isAssessmentType
+                    ? `MCQ + ${
+                        CODING_LANGUAGE_OPTIONS.find(
+                          (l) => l.value === codingLanguage
+                        )?.title || codingLanguage
+                      } + Voice/Written`
+                    : isCodingType
                     ? `Coding (${
                         CODING_LANGUAGE_OPTIONS.find(
                           (l) => l.value === codingLanguage
@@ -971,7 +1050,11 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
               <div className="summary-row">
                 <span>Question Source</span>
                 <strong>
-                  {isCodingType
+                  {isAssessmentType
+                    ? resume
+                      ? "Role + Uploaded Resume AI"
+                      : "Role Question Bank (All 3 Stages)"
+                    : isCodingType
                     ? "Role + Latest Resume AI"
                     : questionSource === "resume"
                     ? "AI From Resume"
@@ -983,7 +1066,7 @@ export default function InterviewSetup({ onBack, onStart, onAuthExpired }) {
                 <strong>{formatDurationLabel(clampedTimeLimit)}</strong>
               </div>
               <div className="summary-row">
-                <span>Max Duration</span>
+                <span>{isAssessmentType ? "Coding Stage Timer" : "Max Duration"}</span>
                 <strong>{formatDurationLabel(maxDurationSeconds)}</strong>
               </div>
             </div>

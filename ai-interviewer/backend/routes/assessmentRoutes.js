@@ -1,0 +1,1191 @@
+const crypto = require("crypto");
+const express = require("express");
+const mongoose = require("mongoose");
+const router = express.Router();
+
+const AssessmentSession = require("../models/AssessmentSession");
+const CodingSession = require("../models/CodingSession");
+const CodingChallenge = require("../models/CodingChallenge");
+const Interview = require("../models/Interview");
+const Resume = require("../models/Resume");
+const { protect } = require("../middleware/authMiddleware");
+const {
+  normalizeLanguage,
+  extractResumeSignals,
+  sanitizeCodingQuestionForClient,
+  getCodingQuestionsForSetup,
+} = require("../data/codingQuestions");
+const {
+  sanitizeMcqForClient,
+  getMcqQuestionsForSetup,
+} = require("../data/mcqQuestions");
+const { getQuestionsForSetup } = require("../data/questionBank");
+const { serializeCodingSessionPayload } = require("./codingRoutes");
+const {
+  hasValidGeminiKey,
+  generatePersonalizedCodingQuestions,
+  generatePersonalizedMcqQuestions,
+  generateVoiceWrittenStageQuestions,
+  evaluateSingleWrittenVoiceAnswer,
+  generateAssessmentFinalSummary,
+} = require("../services/aiService");
+
+function getPerformanceLabel(score) {
+  const s = Number(score) || 0;
+  if (s >= 80) return "Excellent";
+  if (s >= 60) return "Good";
+  if (s >= 40) return "Average";
+  return "Keep Practicing";
+}
+
+function serializeAssessmentForClient(assessment, codingSessionDoc = null) {
+  const mcqLocked = Boolean(assessment.mcq?.locked);
+  const codingLocked = Boolean(assessment.coding?.locked);
+  const voiceLocked = Boolean(assessment.voiceWritten?.locked);
+
+  return {
+    assessmentId: assessment.assessmentId,
+    role: assessment.role,
+    difficulty: assessment.difficulty,
+    codingLanguage: assessment.codingLanguage,
+    questionTimeLimitSeconds: assessment.questionTimeLimitSeconds,
+    currentStage: assessment.currentStage,
+    generatedWithAI: Boolean(assessment.generatedWithAI),
+    resumePersonalization: {
+      resumeUsed: Boolean(assessment.resumeUsed),
+      resumeId: assessment.resumeRef || null,
+      resumeFileName: assessment.resumeFileName || "",
+      skillsMatched: Array.isArray(assessment.resumeSkills)
+        ? assessment.resumeSkills
+        : [],
+      projectsMatched: Array.isArray(assessment.resumeProjects)
+        ? assessment.resumeProjects
+        : [],
+    },
+    notice: assessment.codingNotice || "",
+    mcq: {
+      submitted: Boolean(assessment.mcq?.submitted),
+      locked: mcqLocked,
+      submittedAt: assessment.mcq?.submittedAt || null,
+      totalQuestions:
+        assessment.mcq?.totalQuestions ||
+        (assessment.mcq?.questions || []).length,
+      answers: Array.isArray(assessment.mcq?.answers)
+        ? assessment.mcq.answers
+        : [],
+      correctCount: mcqLocked ? assessment.mcq?.correctCount || 0 : null,
+      incorrectCount: mcqLocked ? assessment.mcq?.incorrectCount || 0 : null,
+      score: mcqLocked ? assessment.mcq?.score || 0 : null,
+      // Confidential rule: NEVER expose correctIndex or explanation before MCQ is locked/submitted
+      questions: (assessment.mcq?.questions || []).map((q) =>
+        sanitizeMcqForClient(q, { revealAnswers: mcqLocked })
+      ),
+    },
+    coding: {
+      codingSessionId: assessment.coding?.codingSessionId || "",
+      submitted: Boolean(assessment.coding?.submitted),
+      locked: codingLocked,
+      submittedAt: assessment.coding?.submittedAt || null,
+      totalQuestions: assessment.coding?.totalQuestions || 0,
+      passedTests: assessment.coding?.passedTests || 0,
+      failedTests: assessment.coding?.failedTests || 0,
+      totalTests: assessment.coding?.totalTests || 0,
+      score: codingLocked ? assessment.coding?.score || 0 : null,
+      questionResults: codingLocked
+        ? assessment.coding?.questionResults || []
+        : [],
+      session:
+        !codingLocked && codingSessionDoc
+          ? serializeCodingSessionPayload(codingSessionDoc)
+          : null,
+    },
+    voiceWritten: {
+      submitted: Boolean(assessment.voiceWritten?.submitted),
+      locked: voiceLocked,
+      submittedAt: assessment.voiceWritten?.submittedAt || null,
+      totalQuestions:
+        assessment.voiceWritten?.totalQuestions ||
+        (assessment.voiceWritten?.questions || []).length,
+      answeredCount: assessment.voiceWritten?.answeredCount || 0,
+      score: voiceLocked ? assessment.voiceWritten?.score || 0 : null,
+      communicationFeedback:
+        assessment.voiceWritten?.communicationFeedback || "",
+      technicalFeedback: assessment.voiceWritten?.technicalFeedback || "",
+      strengths: assessment.voiceWritten?.strengths || [],
+      improvements: assessment.voiceWritten?.improvements || [],
+      questions: (assessment.voiceWritten?.questions || []).map((q) => ({
+        index: q.index,
+        question: q.question,
+        topic: q.topic || "",
+        category: q.category || "Technical",
+        difficulty: q.difficulty || assessment.difficulty,
+        answer: q.answer || "",
+        answerMethod: q.answerMethod || "",
+        answered: Boolean(q.answered),
+        score: q.answered ? q.score : null,
+        feedback: q.answered ? q.feedback : "",
+        relevance: q.answered ? q.relevance : "",
+        clarity: q.answered ? q.clarity : "",
+        communication: q.answered ? q.communication : "",
+        completeness: q.answered ? q.completeness : "",
+        strengths: q.answered ? q.strengths || [] : [],
+        improvements: q.answered ? q.improvements || [] : [],
+        improvedAnswer: q.answered ? q.improvedAnswer || "" : "",
+      })),
+    },
+    finalResult: assessment.finalResult || null,
+    completedInterviewId: assessment.completedInterviewId || null,
+  };
+}
+
+// POST /api/assessment/setup - Initialize Stage 1 (MCQ), Stage 2 (Coding) & Stage 3 (Written & Voice)
+router.post("/setup", protect, async (req, res) => {
+  try {
+    const role = String(req.body?.role || "Full Stack Developer").trim();
+    const difficulty = ["Easy", "Medium", "Hard"].includes(req.body?.difficulty)
+      ? req.body.difficulty
+      : "Medium";
+    const codingLanguage = normalizeLanguage(
+      req.body?.language || req.body?.codingLanguage || "javascript"
+    );
+    const useResume = req.body?.useResume !== false;
+
+    const mcqCount = Math.min(Math.max(Number(req.body?.mcqCount) || 5, 3), 10);
+    const codingCount = Math.min(
+      Math.max(Number(req.body?.codingCount) || 2, 1),
+      5
+    );
+    const voiceWrittenCount = Math.min(
+      Math.max(Number(req.body?.voiceWrittenCount) || 4, 2),
+      8
+    );
+
+    const parsedLimit = Number(req.body?.questionTimeLimitSeconds);
+    const questionTimeLimitSeconds = Number.isFinite(parsedLimit)
+      ? Math.min(Math.max(Math.round(parsedLimit), 30), 600)
+      : 300;
+
+    const requestedResumeId =
+      useResume &&
+      req.body?.resumeId &&
+      mongoose.Types.ObjectId.isValid(String(req.body.resumeId))
+        ? String(req.body.resumeId)
+        : null;
+
+    const [requestedResume, latestFallbackResume, pastCoding] = await Promise.all([
+      requestedResumeId
+        ? Resume.findOne({ _id: requestedResumeId, user: req.user._id }).lean()
+        : Promise.resolve(null),
+      useResume
+        ? Resume.findOne({ user: req.user._id }).sort({ updatedAt: -1 }).lean()
+        : Promise.resolve(null),
+      Interview.find({ user: req.user._id, interviewMode: { $in: ["coding", "assessment"] } })
+        .sort({ createdAt: -1 })
+        .limit(8)
+        .select("responses.questionTitle")
+        .lean(),
+    ]);
+
+    const latestResume = requestedResume || latestFallbackResume || null;
+    const resumeSignals = latestResume
+      ? extractResumeSignals({
+          resumeText: latestResume.extractedText || "",
+          resumeSkills: latestResume.skills || [],
+          resumeProjects: latestResume.projects || [],
+          resumeExperience: latestResume.experience || [],
+        })
+      : { skills: [], projects: [], experience: [], hasResume: false };
+
+    const excludedCodingTitles = [];
+    for (const past of pastCoding) {
+      for (const r of past.responses || []) {
+        if (r?.questionTitle) excludedCodingTitles.push(r.questionTitle);
+      }
+    }
+
+    let generatedWithAI = false;
+
+    // Generate all 3 stages' questions in parallel where Gemini is available, with curated fallbacks
+    const [mcqResult, codingResult, voiceWrittenResult] = await Promise.all([
+      (async () => {
+        if (hasValidGeminiKey()) {
+          try {
+            const aiMcqs = await generatePersonalizedMcqQuestions({
+              role,
+              difficulty,
+              totalQuestions: mcqCount,
+              resumeText: latestResume?.extractedText || "",
+              resumeSkills: resumeSignals.skills,
+              resumeProjects: resumeSignals.projects,
+            });
+            generatedWithAI = true;
+            return aiMcqs;
+          } catch (err) {
+            console.warn("[Assessment Setup] MCQ fallback:", err?.message || err);
+          }
+        }
+        return getMcqQuestionsForSetup({
+          role,
+          difficulty,
+          totalQuestions: mcqCount,
+          resumeSkills: resumeSignals.skills,
+        });
+      })(),
+      (async () => {
+        let list = [];
+        if (hasValidGeminiKey()) {
+          try {
+            const aiChallenges = await generatePersonalizedCodingQuestions({
+              role,
+              difficulty,
+              language: codingLanguage,
+              totalQuestions: codingCount,
+              resumeText: latestResume?.extractedText || "",
+              resumeSkills: resumeSignals.skills,
+              resumeProjects: resumeSignals.projects,
+              resumeExperience: resumeSignals.experience,
+              excludedTitles: excludedCodingTitles,
+            });
+            list = await Promise.all(
+              aiChallenges.map(async (item) => {
+                const challengeId = `ai-${crypto.randomUUID()}`;
+                await CodingChallenge.create({
+                  challengeId,
+                  user: req.user._id,
+                  role,
+                  title: item.title,
+                  difficulty: item.difficulty,
+                  topic: item.topic,
+                  question: item.question,
+                  constraints: item.constraints,
+                  examples: item.examples,
+                  testCases: item.testCases,
+                  starterCode: item.starterCode,
+                  resumeBased: Boolean(latestResume),
+                });
+                return sanitizeCodingQuestionForClient({
+                  ...item,
+                  challengeId,
+                });
+              })
+            );
+            generatedWithAI = true;
+          } catch (err) {
+            console.warn("[Assessment Setup] Coding fallback:", err?.message || err);
+          }
+        }
+        if (list.length < codingCount) {
+          const fallback = getCodingQuestionsForSetup({
+            role,
+            difficulty,
+            language: codingLanguage,
+            totalQuestions: codingCount - list.length,
+            resumeText: latestResume?.extractedText || "",
+            resumeSkills: resumeSignals.skills,
+            resumeProjects: resumeSignals.projects,
+            resumeExperience: resumeSignals.experience,
+            excludedTitles: [
+              ...excludedCodingTitles,
+              ...list.map((q) => q.title).filter(Boolean),
+            ],
+          });
+          list = [...list, ...fallback];
+        }
+        return list;
+      })(),
+      (async () => {
+        if (hasValidGeminiKey()) {
+          try {
+            const aiVw = await generateVoiceWrittenStageQuestions({
+              role,
+              difficulty,
+              totalQuestions: voiceWrittenCount,
+              resumeText: latestResume?.extractedText || "",
+              resumeSkills: resumeSignals.skills,
+              resumeProjects: resumeSignals.projects,
+            });
+            generatedWithAI = true;
+            return aiVw;
+          } catch (err) {
+            console.warn("[Assessment Setup] Stage 3 fallback:", err?.message || err);
+          }
+        }
+        const techCount = Math.max(1, Math.ceil(voiceWrittenCount / 2));
+        const hrCount = Math.max(1, voiceWrittenCount - techCount);
+        const techList = getQuestionsForSetup({
+          role,
+          type: "Technical",
+          difficulty,
+          totalQuestions: techCount,
+        }).map((qText) => ({
+          question: typeof qText === "string" ? qText : String(qText?.question || ""),
+          topic: role,
+          category: "Technical",
+          difficulty,
+        }));
+        const hrList = getQuestionsForSetup({
+          role,
+          type: "HR",
+          difficulty,
+          totalQuestions: hrCount,
+        }).map((qText) => ({
+          question: typeof qText === "string" ? qText : String(qText?.question || ""),
+          topic: "Behavioral & HR",
+          category: "HR",
+          difficulty,
+        }));
+
+        return [...techList, ...hrList].slice(0, voiceWrittenCount).map((q, idx) => ({
+          index: idx,
+          question: q.question,
+          topic: q.topic || role,
+          category: q.category || "Technical",
+          difficulty: q.difficulty || difficulty,
+        }));
+      })(),
+    ]);
+
+    // Supersede older incomplete assessments & standalone coding sessions
+    await Promise.all([
+      AssessmentSession.updateMany(
+        {
+          user: req.user._id,
+          currentStage: { $ne: "completed" },
+          exited: false,
+        },
+        { $set: { exited: true } }
+      ),
+      CodingSession.updateMany(
+        { user: req.user._id, completed: false, exited: false },
+        { $set: { exited: true } }
+      ),
+    ]);
+
+    const codingSessionId = `cs-${crypto.randomUUID()}`;
+    const notice = latestResume
+      ? `Personalized using your latest resume (${latestResume.fileName}) and ${role} role.`
+      : `Tailored for ${role} (${difficulty} level). Upload a PDF resume for personalized prompts.`;
+
+    // Create linked CodingSession with clocks unstarted until Stage 1 (MCQ) completes
+    const codingSlots = codingResult.map((q, idx) => ({
+      questionIndex: idx,
+      questionId: String(q.id || ""),
+      title: String(q.title || ""),
+      difficulty: String(q.difficulty || difficulty),
+      topic: String(q.topic || ""),
+      question: String(q.question || ""),
+      constraints: Array.isArray(q.constraints) ? q.constraints : [],
+      examples: Array.isArray(q.examples) ? q.examples : [],
+      sampleTestCases: Array.isArray(q.sampleTestCases) ? q.sampleTestCases : [],
+      totalTestCasesCount: Number(q.totalTestCasesCount) || 10,
+      starterCode: q.starterCode || {},
+      resumeBased: Boolean(q.resumeBased),
+      matchedSkills: Array.isArray(q.matchedSkills) ? q.matchedSkills : [],
+      startedAt: null,
+      deadlineAt: null,
+      locked: false,
+      autoSubmitted: false,
+    }));
+
+    await CodingSession.create({
+      sessionId: codingSessionId,
+      user: req.user._id,
+      role,
+      difficulty,
+      language: codingLanguage,
+      questionTimeLimitSeconds,
+      overallDeadlineAt: null,
+      codingNotice: notice,
+      resumeUsed: Boolean(latestResume),
+      resumeRef: latestResume?._id || null,
+      resumeFileName: latestResume?.fileName || "",
+      skillsMatched: resumeSignals.skills,
+      projectsMatched: resumeSignals.projects,
+      generatedWithAI,
+      completed: false,
+      exited: true, // Prevent standalone coding session auto-resume while Stage 1 MCQ is still active
+      questions: codingSlots,
+    });
+
+    const assessmentId = `as-${crypto.randomUUID()}`;
+    const assessment = await AssessmentSession.create({
+      assessmentId,
+      user: req.user._id,
+      role,
+      difficulty,
+      codingLanguage,
+      questionTimeLimitSeconds,
+      resumeUsed: Boolean(latestResume),
+      resumeRef: latestResume?._id || null,
+      resumeFileName: latestResume?.fileName || "",
+      resumeSkills: resumeSignals.skills,
+      resumeProjects: resumeSignals.projects,
+      codingNotice: notice,
+      generatedWithAI,
+      currentStage: "mcq",
+      exited: false,
+      mcq: {
+        questions: mcqResult,
+        answers: Array(mcqResult.length).fill(-1),
+        submitted: false,
+        locked: false,
+        totalQuestions: mcqResult.length,
+        correctCount: 0,
+        incorrectCount: 0,
+        score: 0,
+      },
+      coding: {
+        codingSessionId,
+        submitted: false,
+        locked: false,
+        totalQuestions: codingSlots.length,
+        passedTests: 0,
+        failedTests: 0,
+        totalTests: 0,
+        score: 0,
+        questionResults: [],
+      },
+      voiceWritten: {
+        questions: voiceWrittenResult.map((item, idx) => ({
+          ...item,
+          index: idx,
+          answered: false,
+          answer: "",
+          answerMethod: "",
+        })),
+        submitted: false,
+        locked: false,
+        totalQuestions: voiceWrittenResult.length,
+        answeredCount: 0,
+        score: 0,
+      },
+    });
+
+    return res.status(201).json({
+      assessment: serializeAssessmentForClient(assessment, null),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || "Failed to initialize 3-stage assessment.",
+    });
+  }
+});
+
+// GET /api/assessment/active - Restore ongoing 3-stage assessment across refresh / re-login
+router.get("/active", protect, async (req, res) => {
+  try {
+    const assessment = await AssessmentSession.findOne({
+      user: req.user._id,
+      currentStage: { $ne: "completed" },
+      exited: false,
+    }).sort({ updatedAt: -1 });
+
+    if (!assessment) {
+      return res.json({ active: false, assessment: null });
+    }
+
+    let codingSessionDoc = null;
+    if (
+      assessment.currentStage === "coding" &&
+      assessment.coding?.codingSessionId
+    ) {
+      codingSessionDoc = await CodingSession.findOne({
+        sessionId: assessment.coding.codingSessionId,
+        user: req.user._id,
+      });
+    }
+
+    return res.json({
+      active: true,
+      assessment: serializeAssessmentForClient(assessment, codingSessionDoc),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || "Failed to load active assessment.",
+    });
+  }
+});
+
+// GET /api/assessment/:assessmentId - Get owned assessment state
+router.get("/:assessmentId", protect, async (req, res) => {
+  try {
+    const assessment = await AssessmentSession.findOne({
+      assessmentId: String(req.params.assessmentId),
+      user: req.user._id,
+    });
+    if (!assessment) {
+      return res.status(404).json({ message: "Assessment session not found." });
+    }
+
+    let codingSessionDoc = null;
+    if (
+      assessment.currentStage === "coding" &&
+      assessment.coding?.codingSessionId
+    ) {
+      codingSessionDoc = await CodingSession.findOne({
+        sessionId: assessment.coding.codingSessionId,
+        user: req.user._id,
+      });
+    }
+
+    return res.json({
+      assessment: serializeAssessmentForClient(assessment, codingSessionDoc),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || "Failed to fetch assessment state.",
+    });
+  }
+});
+
+// POST /api/assessment/:assessmentId/exit - Exit an active assessment intentionally
+router.post("/:assessmentId/exit", protect, async (req, res) => {
+  try {
+    const assessment = await AssessmentSession.findOne({
+      assessmentId: String(req.params.assessmentId),
+      user: req.user._id,
+    });
+    if (assessment && assessment.currentStage !== "completed") {
+      assessment.exited = true;
+      await assessment.save();
+
+      if (assessment.coding?.codingSessionId) {
+        await CodingSession.updateMany(
+          { sessionId: assessment.coding.codingSessionId, user: req.user._id },
+          { $set: { exited: true } }
+        );
+      }
+    }
+    return res.json({ exited: true });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || "Failed to exit assessment.",
+    });
+  }
+});
+
+// POST /api/assessment/:assessmentId/mcq/draft - Persist selected MCQ answers before final submit
+router.post("/:assessmentId/mcq/draft", protect, async (req, res) => {
+  try {
+    const assessment = await AssessmentSession.findOne({
+      assessmentId: String(req.params.assessmentId),
+      user: req.user._id,
+    });
+    if (!assessment) {
+      return res.status(404).json({ message: "Assessment session not found." });
+    }
+    if (assessment.currentStage !== "mcq" || assessment.mcq?.locked) {
+      return res
+        .status(403)
+        .json({ message: "MCQ round is locked and cannot be edited." });
+    }
+
+    const incoming = Array.isArray(req.body?.answers) ? req.body.answers : [];
+    const total = assessment.mcq.questions.length;
+    assessment.mcq.answers = Array.from({ length: total }, (_, idx) => {
+      const val = Number(incoming[idx]);
+      return Number.isInteger(val) && val >= 0 && val <= 3 ? val : -1;
+    });
+    await assessment.save();
+
+    return res.json({ saved: true, answers: assessment.mcq.answers });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || "Failed to save MCQ draft.",
+    });
+  }
+});
+
+// POST /api/assessment/:assessmentId/mcq/submit - Lock Stage 1 MCQ, score it & unlock Stage 2 Coding
+router.post("/:assessmentId/mcq/submit", protect, async (req, res) => {
+  try {
+    const assessment = await AssessmentSession.findOne({
+      assessmentId: String(req.params.assessmentId),
+      user: req.user._id,
+    });
+    if (!assessment) {
+      return res.status(404).json({ message: "Assessment session not found." });
+    }
+    if (assessment.mcq?.locked) {
+      return res.status(409).json({
+        alreadySubmitted: true,
+        message: "MCQ round is already submitted and permanently locked.",
+      });
+    }
+    if (assessment.currentStage !== "mcq") {
+      return res.status(403).json({
+        message: "Invalid stage transition for MCQ submission.",
+      });
+    }
+
+    const questions = assessment.mcq.questions || [];
+    const incoming = Array.isArray(req.body?.answers)
+      ? req.body.answers
+      : assessment.mcq.answers || [];
+
+    const finalizedAnswers = questions.map((_, idx) => {
+      const val = Number(incoming[idx]);
+      return Number.isInteger(val) && val >= 0 && val <= 3 ? val : -1;
+    });
+
+    let correctCount = 0;
+    for (let i = 0; i < questions.length; i += 1) {
+      if (finalizedAnswers[i] === questions[i].correctIndex) {
+        correctCount += 1;
+      }
+    }
+    const totalQuestions = questions.length;
+    const incorrectCount = Math.max(0, totalQuestions - correctCount);
+    const score =
+      totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
+
+    assessment.mcq.answers = finalizedAnswers;
+    assessment.mcq.submitted = true;
+    assessment.mcq.locked = true;
+    assessment.mcq.submittedAt = new Date();
+    assessment.mcq.totalQuestions = totalQuestions;
+    assessment.mcq.correctCount = correctCount;
+    assessment.mcq.incorrectCount = incorrectCount;
+    assessment.mcq.score = score;
+
+    // Activate Stage 2 Coding Session deadline clocks cleanly right when Stage 2 opens
+    let codingSessionDoc = null;
+    if (assessment.coding?.codingSessionId) {
+      codingSessionDoc = await CodingSession.findOne({
+        sessionId: assessment.coding.codingSessionId,
+        user: req.user._id,
+      });
+      if (codingSessionDoc) {
+        const now = new Date();
+        const limitSec = Number(codingSessionDoc.questionTimeLimitSeconds) || 300;
+        const count = Math.max(codingSessionDoc.questions.length, 1);
+        codingSessionDoc.exited = true; // Restored via AssessmentSession, not standalone CodingSession
+        codingSessionDoc.overallDeadlineAt = new Date(
+          now.getTime() + count * limitSec * 1000
+        );
+        if (codingSessionDoc.questions[0] && !codingSessionDoc.questions[0].startedAt) {
+          codingSessionDoc.questions[0].startedAt = now;
+          codingSessionDoc.questions[0].deadlineAt = new Date(
+            now.getTime() + limitSec * 1000
+          );
+        }
+        await codingSessionDoc.save();
+      }
+    }
+
+    assessment.currentStage = "coding";
+    await assessment.save();
+
+    return res.json({
+      message: "MCQ Round Submitted Successfully",
+      assessment: serializeAssessmentForClient(assessment, codingSessionDoc),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || "Failed to submit MCQ round.",
+    });
+  }
+});
+
+// POST /api/assessment/:assessmentId/coding/complete-stage - Lock Stage 2 Coding & unlock Stage 3 Written/Voice
+router.post(
+  "/:assessmentId/coding/complete-stage",
+  protect,
+  async (req, res) => {
+    try {
+      const assessment = await AssessmentSession.findOne({
+        assessmentId: String(req.params.assessmentId),
+        user: req.user._id,
+      });
+      if (!assessment) {
+        return res
+          .status(404)
+          .json({ message: "Assessment session not found." });
+      }
+      if (!assessment.mcq?.locked) {
+        return res.status(403).json({
+          message: "Complete and submit Stage 1 (MCQ Round) first.",
+        });
+      }
+      if (assessment.coding?.locked) {
+        return res.status(409).json({
+          alreadySubmitted: true,
+          message: "Coding round is already completed and locked.",
+        });
+      }
+      if (assessment.currentStage !== "coding") {
+        return res.status(403).json({
+          message: "Invalid stage transition for Coding round.",
+        });
+      }
+
+      const codingSessionDoc = await CodingSession.findOne({
+        sessionId: assessment.coding.codingSessionId,
+        user: req.user._id,
+      });
+      if (!codingSessionDoc) {
+        return res.status(404).json({
+          message: "Linked coding session not found.",
+        });
+      }
+
+      const slots = codingSessionDoc.questions || [];
+      const unlockedCount = slots.filter((s) => !s.locked).length;
+      if (unlockedCount > 0) {
+        return res.status(400).json({
+          incompleteCoding: true,
+          message: `Submit all ${slots.length} coding questions before advancing to Stage 3.`,
+        });
+      }
+
+      let passedTests = 0;
+      let totalTests = 0;
+      let scoreSum = 0;
+
+      const questionResults = slots.map((slot) => {
+        const p = Number(slot.passedCount) || 0;
+        const t = Number(slot.totalCount) || Number(slot.totalTestCasesCount) || 10;
+        const sc = Number(slot.score) || 0;
+        passedTests += p;
+        totalTests += t;
+        scoreSum += sc;
+        return {
+          questionIndex: slot.questionIndex,
+          title: slot.title,
+          difficulty: slot.difficulty,
+          topic: slot.topic,
+          language: slot.language || codingSessionDoc.language,
+          submittedCode: slot.submittedCode || "",
+          executionStatus: slot.executionStatus || "Submitted",
+          compilationError: slot.compilationError || "",
+          passedTests: p,
+          totalTests: t,
+          score: sc,
+          autoSubmitted: Boolean(slot.autoSubmitted),
+          timeTakenSeconds: Number(slot.timeTakenSeconds) || 0,
+        };
+      });
+
+      const codingScore =
+        slots.length > 0 ? Math.round(scoreSum / slots.length) : 0;
+
+      codingSessionDoc.completed = true;
+      await codingSessionDoc.save();
+
+      assessment.coding.submitted = true;
+      assessment.coding.locked = true;
+      assessment.coding.submittedAt = new Date();
+      assessment.coding.totalQuestions = slots.length;
+      assessment.coding.passedTests = passedTests;
+      assessment.coding.failedTests = Math.max(0, totalTests - passedTests);
+      assessment.coding.totalTests = totalTests;
+      assessment.coding.score = codingScore;
+      assessment.coding.questionResults = questionResults;
+      assessment.currentStage = "voice_written";
+      await assessment.save();
+
+      return res.json({
+        message: "Coding Round Completed! Moving to Written & Voice Interview.",
+        assessment: serializeAssessmentForClient(assessment, null),
+      });
+    } catch (error) {
+      return res.status(500).json({
+        message: error.message || "Failed to complete Coding round.",
+      });
+    }
+  }
+);
+
+// POST /api/assessment/:assessmentId/voice-written/answer - Evaluate & lock single Stage 3 answer in MongoDB
+router.post(
+  "/:assessmentId/voice-written/answer",
+  protect,
+  async (req, res) => {
+    try {
+      const { questionIndex, answer, answerMethod = "text" } = req.body || {};
+      const cleanAnswer = String(answer || "").trim();
+      if (!cleanAnswer) {
+        return res.status(400).json({
+          message: "Please record or type an answer before submitting.",
+        });
+      }
+
+      const assessment = await AssessmentSession.findOne({
+        assessmentId: String(req.params.assessmentId),
+        user: req.user._id,
+      });
+      if (!assessment) {
+        return res
+          .status(404)
+          .json({ message: "Assessment session not found." });
+      }
+      if (!assessment.mcq?.locked || !assessment.coding?.locked) {
+        return res.status(403).json({
+          message:
+            "Previous stages must be completed before answering Stage 3 questions.",
+        });
+      }
+      if (
+        assessment.currentStage !== "voice_written" ||
+        assessment.voiceWritten?.locked
+      ) {
+        return res.status(403).json({
+          message: "Written & Voice stage is locked or inactive.",
+        });
+      }
+
+      const idx = Number(questionIndex);
+      const qSlot = (assessment.voiceWritten?.questions || []).find(
+        (q) => q.index === idx
+      );
+      if (!qSlot) {
+        return res.status(404).json({ message: "Question not found." });
+      }
+      if (qSlot.answered) {
+        return res.status(409).json({
+          alreadySubmitted: true,
+          message: "This question has already been submitted.",
+        });
+      }
+
+      let evalResult;
+      try {
+        evalResult = await evaluateSingleWrittenVoiceAnswer({
+          role: assessment.role,
+          difficulty: qSlot.difficulty || assessment.difficulty,
+          category: qSlot.category || "Technical",
+          question: qSlot.question,
+          answer: cleanAnswer,
+        });
+      } catch (aiErr) {
+        const wordCount = cleanAnswer.split(/\s+/).filter(Boolean).length;
+        const fallbackScore = Math.max(
+          40,
+          Math.min(82, 42 + Math.min(40, Math.round(wordCount * 1.1)))
+        );
+        evalResult = {
+          score: fallbackScore,
+          feedback: `Response recorded (${wordCount} words). Live Gemini AI evaluator was temporarily unavailable (${aiErr?.message || "fallback scoring used"}).`,
+          relevance:
+            wordCount >= 12
+              ? "Addresses the core prompt directly."
+              : "Short response; expand with role-specific specifics.",
+          clarity:
+            wordCount >= 20
+              ? "Clear explanation structure."
+              : "Brief phrasing; break explanation into structured steps.",
+          communication:
+            answerMethod === "voice"
+              ? "Spoken response captured cleanly."
+              : answerMethod === "mixed"
+              ? "Spoken + edited response captured cleanly."
+              : "Written response recorded.",
+          completeness:
+            wordCount >= 25
+              ? "Good coverage of reasoning and implementation details."
+              : "Could benefit from concrete examples or trade-off analysis.",
+          strengths: [
+            wordCount >= 20
+              ? "Clear articulation of concepts"
+              : "Concise response submitted",
+          ],
+          improvements: [
+            "Include concrete metrics, examples, or architectural trade-offs.",
+          ],
+          improvedAnswer: "",
+        };
+      }
+
+      qSlot.answer = cleanAnswer;
+      qSlot.answerMethod = ["voice", "text", "mixed"].includes(answerMethod)
+        ? answerMethod
+        : "text";
+      qSlot.answered = true;
+      qSlot.answeredAt = new Date();
+      qSlot.score = evalResult.score;
+      qSlot.feedback = evalResult.feedback;
+      qSlot.relevance = evalResult.relevance;
+      qSlot.clarity = evalResult.clarity;
+      qSlot.communication = evalResult.communication;
+      qSlot.completeness = evalResult.completeness;
+      qSlot.strengths = evalResult.strengths;
+      qSlot.improvements = evalResult.improvements;
+      qSlot.improvedAnswer = evalResult.improvedAnswer;
+
+      const answeredList = assessment.voiceWritten.questions.filter(
+        (q) => q.answered
+      );
+      assessment.voiceWritten.answeredCount = answeredList.length;
+      assessment.voiceWritten.score =
+        answeredList.length > 0
+          ? Math.round(
+              answeredList.reduce((sum, item) => sum + (Number(item.score) || 0), 0) /
+                answeredList.length
+            )
+          : 0;
+
+      await assessment.save();
+
+      return res.json({
+        message: "Answer evaluated and saved.",
+        evaluatedQuestion: {
+          index: qSlot.index,
+          question: qSlot.question,
+          topic: qSlot.topic,
+          category: qSlot.category,
+          answer: qSlot.answer,
+          answerMethod: qSlot.answerMethod,
+          answered: true,
+          score: qSlot.score,
+          feedback: qSlot.feedback,
+          relevance: qSlot.relevance,
+          clarity: qSlot.clarity,
+          communication: qSlot.communication,
+          completeness: qSlot.completeness,
+          strengths: qSlot.strengths,
+          improvements: qSlot.improvements,
+          improvedAnswer: qSlot.improvedAnswer,
+        },
+        assessment: serializeAssessmentForClient(assessment, null),
+      });
+    } catch (error) {
+      return res.status(500).json({
+        message: error.message || "Failed to evaluate Written & Voice answer.",
+      });
+    }
+  }
+);
+
+// POST /api/assessment/:assessmentId/voice-written/finish - Complete Stage 3 & generate Final Assessment Report + Interview History entry
+router.post(
+  "/:assessmentId/voice-written/finish",
+  protect,
+  async (req, res) => {
+    try {
+      const assessment = await AssessmentSession.findOne({
+        assessmentId: String(req.params.assessmentId),
+        user: req.user._id,
+      });
+      if (!assessment) {
+        return res
+          .status(404)
+          .json({ message: "Assessment session not found." });
+      }
+      if (!assessment.mcq?.locked || !assessment.coding?.locked) {
+        return res.status(403).json({
+          message: "Complete Stage 1 and Stage 2 before finalizing the assessment.",
+        });
+      }
+      if (
+        assessment.currentStage === "completed" ||
+        assessment.voiceWritten?.locked
+      ) {
+        return res.status(409).json({
+          alreadySubmitted: true,
+          message: "This assessment has already been completed.",
+        });
+      }
+
+      const vwQuestions = assessment.voiceWritten?.questions || [];
+      const unansweredCount = vwQuestions.filter((q) => !q.answered).length;
+      if (unansweredCount > 0) {
+        return res.status(400).json({
+          message: `Please answer all ${vwQuestions.length} Stage 3 questions before finishing.`,
+        });
+      }
+
+      const vwScore =
+        vwQuestions.length > 0
+          ? Math.round(
+              vwQuestions.reduce((sum, q) => sum + (Number(q.score) || 0), 0) /
+                vwQuestions.length
+            )
+          : 0;
+
+      assessment.voiceWritten.answeredCount = vwQuestions.length;
+      assessment.voiceWritten.score = vwScore;
+
+      let summaryResult;
+      try {
+        summaryResult = await generateAssessmentFinalSummary({
+          role: assessment.role,
+          difficulty: assessment.difficulty,
+          mcq: assessment.mcq,
+          coding: assessment.coding,
+          voiceWritten: assessment.voiceWritten,
+        });
+      } catch (aiErr) {
+        summaryResult = {
+          overallSummary: `Completed all 3 rounds: MCQ (${assessment.mcq.score}%), Coding (${assessment.coding.score}%), and Written & Voice (${vwScore}%).`,
+          communicationFeedback:
+            vwQuestions.map((q) => q.communication).filter(Boolean).join(" ") ||
+            "Reviewed based on clarity and spoken/written completeness.",
+          technicalFeedback:
+            vwQuestions.map((q) => q.feedback).filter(Boolean)[0] ||
+            `Coding test pass rate: ${assessment.coding.passedTests}/${assessment.coding.totalTests}.`,
+          strengths: Array.from(
+            new Set(vwQuestions.flatMap((q) => q.strengths || []))
+          ).slice(0, 5),
+          weaknesses: Array.from(
+            new Set(vwQuestions.flatMap((q) => q.improvements || []))
+          ).slice(0, 5),
+          suggestions: [aiErr?.message || "Continue practicing weak areas."],
+        };
+      }
+
+      const mcqScore = Number(assessment.mcq.score) || 0;
+      const codingScore = Number(assessment.coding.score) || 0;
+      const overallScore = Math.round((mcqScore + codingScore + vwScore) / 3);
+      const performance = getPerformanceLabel(overallScore);
+
+      assessment.voiceWritten.submitted = true;
+      assessment.voiceWritten.locked = true;
+      assessment.voiceWritten.submittedAt = new Date();
+      assessment.voiceWritten.communicationFeedback =
+        summaryResult.communicationFeedback;
+      assessment.voiceWritten.technicalFeedback =
+        summaryResult.technicalFeedback;
+      assessment.voiceWritten.strengths = summaryResult.strengths;
+      assessment.voiceWritten.improvements = summaryResult.weaknesses;
+
+      const stageReport = {
+        assessmentId: assessment.assessmentId,
+        completed: true,
+        completedAt: new Date(),
+        mcq: {
+          totalQuestions: assessment.mcq.totalQuestions,
+          correctCount: assessment.mcq.correctCount,
+          incorrectCount: assessment.mcq.incorrectCount,
+          score: mcqScore,
+        },
+        coding: {
+          totalQuestions: assessment.coding.totalQuestions,
+          passedTests: assessment.coding.passedTests,
+          failedTests: assessment.coding.failedTests,
+          totalTests: assessment.coding.totalTests,
+          score: codingScore,
+          questionResults: assessment.coding.questionResults || [],
+        },
+        voiceWritten: {
+          totalQuestions: assessment.voiceWritten.totalQuestions,
+          answeredCount: assessment.voiceWritten.answeredCount,
+          score: vwScore,
+          communicationFeedback: summaryResult.communicationFeedback,
+          technicalFeedback: summaryResult.technicalFeedback,
+          strengths: summaryResult.strengths,
+          improvements: summaryResult.weaknesses,
+          questions: vwQuestions,
+        },
+        overall: {
+          overallScore,
+          performance,
+          status: "COMPLETED",
+          overallSummary: summaryResult.overallSummary,
+          strengths: summaryResult.strengths,
+          weaknesses: summaryResult.weaknesses,
+          suggestions: summaryResult.suggestions,
+        },
+      };
+
+      // Build unified responses array for Interview History compatibility
+      const historyResponses = [
+        ...(assessment.mcq.questions || []).map((q, idx) => {
+          const picked = assessment.mcq.answers?.[idx];
+          const isRight = picked === q.correctIndex;
+          return {
+            question: `[Stage 1 MCQ] ${q.question}`,
+            questionTitle: q.topic || `MCQ ${idx + 1}`,
+            topic: q.topic || "MCQ",
+            difficulty: q.difficulty || assessment.difficulty,
+            answer:
+              picked >= 0 && q.options?.[picked]
+                ? q.options[picked]
+                : "Unanswered",
+            score: isRight ? 100 : 0,
+            feedback: q.explanation || (isRight ? "Correct choice." : "Incorrect choice."),
+            improvedAnswer: q.options?.[q.correctIndex] || "",
+          };
+        }),
+        ...(assessment.coding.questionResults || []).map((c, idx) => ({
+          question: `[Stage 2 Coding] ${c.title || `Problem ${idx + 1}`}`,
+          questionTitle: c.title || `Problem ${idx + 1}`,
+          topic: c.topic || "Coding",
+          difficulty: c.difficulty || assessment.difficulty,
+          answer: c.submittedCode || "",
+          submittedCode: c.submittedCode || "",
+          language: c.language || assessment.codingLanguage,
+          executionStatus: c.executionStatus || "Submitted",
+          compilationError: c.compilationError || "",
+          passedTests: c.passedTests || 0,
+          totalTests: c.totalTests || 10,
+          score: c.score || 0,
+          timeTakenSeconds: c.timeTakenSeconds || 0,
+          feedback: `Passed ${c.passedTests || 0}/${c.totalTests || 10} test cases.`,
+        })),
+        ...vwQuestions.map((vw, idx) => ({
+          question: `[Stage 3 ${vw.category}] ${vw.question}`,
+          questionTitle: vw.topic || `Prompt ${idx + 1}`,
+          topic: vw.topic || vw.category,
+          difficulty: vw.difficulty || assessment.difficulty,
+          answer: vw.answer || "",
+          score: vw.score || 0,
+          feedback: vw.feedback || "",
+          strengths: vw.strengths || [],
+          improvements: vw.improvements || [],
+          improvedAnswer: vw.improvedAnswer || "",
+        })),
+      ];
+
+      const totalQuestionsCount = historyResponses.length;
+      const totalCodingDuration = (assessment.coding.questionResults || []).reduce(
+        (sum, c) => sum + (Number(c.timeTakenSeconds) || 0),
+        0
+      );
+
+      const interview = await Interview.create({
+        user: req.user._id,
+        role: assessment.role,
+        type: "3-Stage Assessment",
+        difficulty: assessment.difficulty,
+        interviewMode: "assessment",
+        codingLanguage: assessment.codingLanguage,
+        assessmentId: assessment.assessmentId,
+        stageReport,
+        resumeRef: assessment.resumeRef || null,
+        resumeFileName: assessment.resumeFileName || "",
+        questionTimeLimitSeconds: assessment.questionTimeLimitSeconds,
+        totalDurationSeconds: totalCodingDuration,
+        totalQuestions: Math.max(totalQuestionsCount, 1),
+        score: overallScore,
+        performance,
+        responses: historyResponses,
+        aiFeedback: {
+          overallScore,
+          summary: summaryResult.overallSummary,
+          strengths: summaryResult.strengths,
+          weaknesses: summaryResult.weaknesses,
+          suggestions: summaryResult.suggestions,
+          generatedAt: new Date(),
+        },
+        date: new Date(),
+      });
+
+      assessment.finalResult = stageReport;
+      assessment.currentStage = "completed";
+      assessment.completedInterviewId = interview._id;
+      await assessment.save();
+
+      return res.status(201).json({
+        message: "3-Stage Interview Assessment Completed Successfully!",
+        assessment: serializeAssessmentForClient(assessment, null),
+        interviewId: interview._id,
+      });
+    } catch (error) {
+      return res.status(500).json({
+        message: error.message || "Failed to finalize assessment.",
+      });
+    }
+  }
+);
+
+module.exports = router;

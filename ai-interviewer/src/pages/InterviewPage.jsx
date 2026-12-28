@@ -274,6 +274,9 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     return normalizeCodeFormatting(raw || getDefaultStarterCode(lang), lang);
   };
 
+  const onCompleteCodingStage = details?.onCompleteCodingStage;
+  const stageHeaderNode = details?.stageHeaderNode || null;
+
   const restoredStates = Array.isArray(details?.questionStates)
     ? details.questionStates
     : [];
@@ -397,6 +400,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   const answersRef = useRef(answers);
   const codingLangsRef = useRef(codingLanguageByQuestion);
   const codingSubmissionsRef = useRef(codingSubmissions);
+  const codingRunningRef = useRef(false);
   const codingSubmittedRef = useRef(codingSubmittedByQuestion);
   const autoSubmitStartedRef = useRef(
     questions.map((_, idx) => Boolean(restoredStates[idx]?.locked))
@@ -886,11 +890,13 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
       if (mode === "submit") {
         if (
           codingSubmittedRef.current[targetIndex] ||
-          autoSubmitStartedRef.current[targetIndex]
+          autoSubmitStartedRef.current[targetIndex] ||
+          codingRunningRef.current
         ) {
           return codingSubmissionsRef.current[targetIndex] || null;
         }
       } else if (
+        codingRunningRef.current ||
         codingRunning ||
         isPaused ||
         codingSubmittedRef.current[targetIndex]
@@ -926,6 +932,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
         }
       }
 
+      codingRunningRef.current = true;
       setCodingRunning(true);
       setCodingAction(mode);
       setCodingError("");
@@ -960,6 +967,8 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                 timeTakenSeconds: Number(timeTakenRef.current[targetIndex]) || 0,
               })
             : await runCodingTestCasesApi({
+                codingSessionId,
+                questionIndex: targetIndex,
                 questionId: targetQuestion?.id,
                 language: targetLang,
                 code,
@@ -1021,6 +1030,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
         );
         return null;
       } finally {
+        codingRunningRef.current = false;
         setCodingRunning(false);
         setCodingAction(null);
       }
@@ -1099,6 +1109,30 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
             : ""
         );
         setCurrentQuestion(qIndex + 1);
+        return;
+      }
+
+      // If running inside the 3-Stage Assessment, delegate Stage 2 finalization to AssessmentFlow
+      if (typeof onCompleteCodingStage === "function") {
+        submittingRef.current = true;
+        setAutoAdvanceNotice("");
+        setSaving(true);
+        setSaveError("");
+        try {
+          await onCompleteCodingStage();
+        } catch (err) {
+          submittingRef.current = false;
+          if (err.status === 401 && onAuthExpired) {
+            onAuthExpired();
+            return;
+          }
+          setSaveError(
+            err.message ||
+              "Failed to finalize Coding Round. Please make sure all coding questions are submitted."
+          );
+        } finally {
+          setSaving(false);
+        }
         return;
       }
 
@@ -1215,6 +1249,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
       isPaused,
       micState,
       onAuthExpired,
+      onCompleteCodingStage,
       questionTimeLimit,
       role,
       saving,
@@ -1403,12 +1438,19 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     if (saving || submittingRef.current) return;
     if (isCodingInterview) {
       for (let i = 0; i < totalQuestions; i += 1) {
-        if (!codingSubmittedRef.current[i] && String(answersRef.current[i] || "").trim()) {
-          await executeCodingSolution({
+        const shouldSubmitSlot =
+          !codingSubmittedRef.current[i] &&
+          (typeof onCompleteCodingStage === "function" ||
+            String(answersRef.current[i] || "").trim());
+        if (shouldSubmitSlot) {
+          const submittedOk = await executeCodingSolution({
             mode: "submit",
             autoSubmitted: true,
             questionIndexOverride: i,
           });
+          if (!submittedOk) {
+            return;
+          }
         }
       }
     }
@@ -1555,8 +1597,19 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
   const handleRunCode = ({ useCustomInput = false } = {}) =>
     executeCodingSolution({ mode: useCustomInput ? "custom" : "run" });
 
-  const handleSubmitCodingSolution = () =>
-    executeCodingSolution({ mode: "submit" });
+  const handleSubmitCodingSolution = async () => {
+    const res = await executeCodingSolution({ mode: "submit" });
+    if (
+      res &&
+      typeof onCompleteCodingStage === "function" &&
+      codingSubmittedRef.current.every(Boolean)
+    ) {
+      await handleAdvanceOrSubmit({
+        autoTriggered: true,
+        forceCompleteInterview: true,
+      });
+    }
+  };
 
   const progress = ((currentQuestion + 1) / totalQuestions) * 100;
   const currentTopic = getQuestionTopic(questions[currentQuestion]);
@@ -1925,6 +1978,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
     return (
       <div className="interview-page coding-assessment-page">
         <div className="coding-assessment-shell">
+          {stageHeaderNode}
           {/* 1. TOP HEADER */}
           <header className="coding-ide-topbar">
             <div className="coding-topbar-left">
@@ -2365,7 +2419,9 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                         <CheckCircle2 size={15} />
                         <span>
                           {saving
-                            ? "Finalizing Interview..."
+                            ? "Finalizing..."
+                            : typeof onCompleteCodingStage === "function"
+                            ? "Continue to Stage 3: Voice & Written"
                             : "View Final Interview Results"}
                         </span>
                       </button>
@@ -2395,6 +2451,7 @@ function InterviewPage({ details, onBack, onDashboard, onAuthExpired }) {
                   }
                   customStdin={customStdin}
                   onCustomStdinChange={setCustomStdin}
+                  onRunCode={() => handleRunCode({ useCustomInput: false })}
                   onRunCustomInput={() => handleRunCode({ useCustomInput: true })}
                   disabled={saving || isPaused || isCurrentCodingLocked}
                 />

@@ -17,6 +17,7 @@ const {
   getCodingQuestionById,
   sanitizeCodingQuestionForClient,
   getCodingQuestionsForSetup,
+  splitSampleAndHiddenTestCases,
 } = require("../data/codingQuestions");
 const {
   hasValidGeminiKey,
@@ -494,52 +495,72 @@ router.post("/question-start", protect, async (req, res) => {
   }
 });
 
-// POST /api/coding/run - Run candidate code against sample examples AND all 10 test cases (never locks or submits)
+// POST /api/coding/run - Separately evaluate Sample Test Cases (examples) AND 10 Actual (hidden) Test Cases (never locks or submits)
 router.post("/run", protect, async (req, res) => {
   try {
-    const { questionId, language, code, customInput } = req.body || {};
+    const {
+      codingSessionId,
+      questionIndex,
+      questionId,
+      language,
+      code,
+      customInput,
+    } = req.body || {};
     if (!code || !String(code).trim()) {
       return res.status(400).json({ message: "Please write some code to run." });
     }
 
     const normLang = normalizeLanguage(language);
+    const sourceCode = String(code);
 
     if (customInput !== undefined && String(customInput).trim() !== "") {
       const single = await executeInExternalSandbox({
-        code: String(code),
+        code: sourceCode,
         language: normLang,
         stdin: String(customInput),
       });
 
       const hasCompileErr = single.statusId === 6 || Boolean(single.compileOutput);
+      const passedCustom = !hasCompileErr && !single.stderr && single.statusId === 3;
+      const customResult = {
+        testCaseIndex: 1,
+        isHidden: false,
+        input: String(customInput),
+        expectedOutput: "(Custom Input)",
+        actualOutput: single.stdout,
+        passed: passedCustom,
+        statusDescription: hasCompileErr
+          ? "Compilation Error"
+          : single.statusDescription || "Executed",
+        stderr: single.stderr,
+        compileOutput: single.compileOutput,
+        time: single.time,
+        memory: single.memory,
+      };
       return res.json({
         mode: "custom",
+        finalized: false,
+        locked: false,
         language: normLang,
-        passed: !hasCompileErr && !single.stderr,
-        passedCount: !hasCompileErr && !single.stderr ? 1 : 0,
+        passed: passedCustom,
+        passedCount: passedCustom ? 1 : 0,
         totalCount: 1,
-        score: !hasCompileErr && !single.stderr ? 100 : 0,
+        score: passedCustom ? 100 : 0,
         executionStatus: hasCompileErr
           ? "Compilation Error"
           : single.statusDescription || "Executed",
         compilationError: single.compileOutput || "",
         sampleOutput: single.stdout || "",
+        sampleResults: [customResult],
+        samplePassedCount: passedCustom ? 1 : 0,
+        sampleFailedCount: passedCustom ? 0 : 1,
+        sampleTotalCount: 1,
+        actualResults: [],
+        actualPassedCount: 0,
+        actualFailedCount: 0,
+        actualTotalCount: 0,
         exampleResults: [],
-        results: [
-          {
-            testCaseIndex: 1,
-            isHidden: false,
-            input: String(customInput),
-            expectedOutput: "(Custom Input)",
-            actualOutput: single.stdout,
-            passed: !hasCompileErr && !single.stderr,
-            statusDescription: single.statusDescription,
-            stderr: single.stderr,
-            compileOutput: single.compileOutput,
-            time: single.time,
-            memory: single.memory,
-          },
-        ],
+        results: [customResult],
       });
     }
 
@@ -548,102 +569,204 @@ router.post("/run", protect, async (req, res) => {
       return res.status(404).json({ message: "Coding problem not found." });
     }
 
-    const allTestCases = Array.isArray(challenge.testCases)
-      ? challenge.testCases
-      : [];
-    const challengeExamples = Array.isArray(challenge.examples)
-      ? challenge.examples.slice(0, 3)
-      : [];
+    const { sampleTestCases, hiddenTestCases } =
+      splitSampleAndHiddenTestCases(challenge);
 
-    // Execute all problem test cases (1..10, including hidden cases) + any extra unique example inputs
-    const combinedCases = allTestCases.map((tc) => ({
-      input: String(tc.input ?? ""),
-      expectedOutput: String(tc.expectedOutput ?? ""),
-      isHidden: Boolean(tc.isHidden),
-    }));
+    // Deduplicate identical (input, expectedOutput) pairs before ONE official Judge0 batch submission
+    const uniqueCases = [];
+    const caseKeyToIndex = new Map();
+    const getOrAddUniqueCase = (tc) => {
+      const key = `${String(tc.input ?? "")}\u0000${String(
+        tc.expectedOutput ?? ""
+      )}`;
+      if (caseKeyToIndex.has(key)) return caseKeyToIndex.get(key);
+      const idx = uniqueCases.length;
+      caseKeyToIndex.set(key, idx);
+      uniqueCases.push({
+        input: String(tc.input ?? ""),
+        expectedOutput: String(tc.expectedOutput ?? ""),
+        isHidden: false,
+      });
+      return idx;
+    };
 
-    for (const ex of challengeExamples) {
-      const exInput = String(ex?.input ?? "");
-      if (!combinedCases.some((c) => c.input === exInput)) {
-        combinedCases.push({
-          input: exInput,
-          expectedOutput: String(ex?.output ?? ""),
-          isHidden: false,
-          isExampleOnly: true,
-        });
-      }
-    }
+    const sampleMapIndices = sampleTestCases.map(getOrAddUniqueCase);
+    const hiddenMapIndices = hiddenTestCases.map(getOrAddUniqueCase);
 
-    const fullRun = await evaluateCodingSubmission({
-      code: String(code),
-      language: normLang,
-      testCases: combinedCases,
-      includeHiddenDetails: false,
-    });
+    const unifiedEval =
+      uniqueCases.length > 0
+        ? await evaluateCodingSubmission({
+            code: sourceCode,
+            language: normLang,
+            testCases: uniqueCases,
+            includeHiddenDetails: true,
+          })
+        : {
+            language: normLang,
+            passed: true,
+            passedCount: 0,
+            totalCount: 0,
+            score: 0,
+            executionStatus: "Accepted",
+            compilationError: "",
+            sampleOutput: "",
+            results: [],
+          };
 
-    // Slice back to the problem's 10 test cases (never exposing hidden inputs/expected outputs)
-    const testCaseResults = fullRun.results.slice(0, allTestCases.length);
-    const tcPassedCount = testCaseResults.filter((r) => r.passed).length;
-    const tcTotalCount = allTestCases.length || testCaseResults.length;
-    const tcScore =
-      tcTotalCount > 0 ? Math.round((tcPassedCount / tcTotalCount) * 100) : 0;
-
-    // Map actual executed Example 1..3 outputs for the Output tab
-    const sampleResults = testCaseResults.filter((r) => !r.isHidden);
-    const examplesSource =
-      challengeExamples.length > 0
-        ? challengeExamples
-        : sampleResults.slice(0, 3).map((r) => ({
-            input: r.input,
-            output: r.expectedOutput,
-          }));
-
-    const exampleResults = examplesSource.map((ex, exIdx) => {
-      const exInput = String(ex?.input ?? "");
-      const matched =
-        fullRun.results.find((r) => !r.isHidden && r.input === exInput) ||
-        fullRun.results[exIdx] ||
-        null;
-
+    // Map back into Group 1: Sample Test Cases (visible examples ONLY)
+    const sampleResults = sampleTestCases.map((tc, idx) => {
+      const r = unifiedEval.results[sampleMapIndices[idx]] || unifiedEval.results[0] || {};
+      const isCe = Boolean(unifiedEval.compilationError);
       return {
-        exampleIndex: exIdx + 1,
-        input: exInput,
-        expectedOutput: String(ex?.output ?? matched?.expectedOutput ?? ""),
-        actualOutput: matched ? matched.actualOutput : "",
-        passed: matched ? Boolean(matched.passed) : false,
-        statusDescription: matched
-          ? matched.statusDescription
-          : fullRun.executionStatus,
-        stderr: matched ? matched.stderr : "",
-        compileOutput: matched ? matched.compileOutput : fullRun.compilationError || "",
-        time: matched ? matched.time : null,
-        memory: matched ? matched.memory : null,
+        testCaseIndex: idx + 1,
+        exampleIndex: idx + 1,
+        input: String(tc.input ?? ""),
+        expectedOutput: String(tc.expectedOutput ?? ""),
+        actualOutput: isCe ? "" : String(r.actualOutput ?? ""),
+        passed: isCe ? false : Boolean(r.passed),
+        statusId: isCe ? 6 : r.statusId,
+        statusDescription: isCe
+          ? "Compilation Error"
+          : r.statusDescription || (r.passed ? "Accepted" : "Wrong Answer"),
+        stderr: r.stderr || "",
+        compileOutput: unifiedEval.compilationError || r.compileOutput || "",
+        time: r.time ?? null,
+        memory: r.memory ?? null,
       };
     });
+    const samplePassedCount = sampleResults.filter((r) => r.passed).length;
+    const sampleTotalCount = sampleResults.length;
+    const sampleFailedCount = Math.max(0, sampleTotalCount - samplePassedCount);
+
+    // Map back into Group 2: Exactly 10 Actual (Hidden) Test Cases — strictly confidential!
+    const actualResults = hiddenTestCases.map((_, idx) => {
+      const r = unifiedEval.results[hiddenMapIndices[idx]] || unifiedEval.results[0] || {};
+      const isCe = Boolean(unifiedEval.compilationError);
+      return {
+        testCaseIndex: idx + 1,
+        isHidden: true,
+        passed: isCe ? false : Boolean(r.passed),
+        statusId: isCe ? 6 : r.statusId,
+        statusDescription: isCe
+          ? "Compilation Error"
+          : r.statusDescription || (r.passed ? "Accepted" : "Wrong Answer"),
+        stderr: r.stderr || "",
+        time: r.time ?? null,
+        memory: r.memory ?? null,
+      };
+    });
+    const actualPassedCount = actualResults.filter((r) => r.passed).length;
+    const actualTotalCount = actualResults.length;
+    const actualFailedCount = Math.max(0, actualTotalCount - actualPassedCount);
+    const actualScore =
+      actualTotalCount > 0
+        ? Math.round((actualPassedCount / actualTotalCount) * 100)
+        : 0;
+
+    const legacyResults = hiddenTestCases.map((_, idx) => {
+      const r = unifiedEval.results[hiddenMapIndices[idx]] || unifiedEval.results[0] || {};
+      const isCe = Boolean(unifiedEval.compilationError);
+      return {
+        testCaseIndex: idx + 1,
+        isHidden: true,
+        input: "[Hidden]",
+        expectedOutput: "[Hidden]",
+        actualOutput: isCe
+          ? ""
+          : r.passed
+          ? String(r.actualOutput ?? "")
+          : "[Hidden output mismatch]",
+        passed: isCe ? false : Boolean(r.passed),
+        statusId: isCe ? 6 : r.statusId,
+        statusDescription: isCe
+          ? "Compilation Error"
+          : r.statusDescription || (r.passed ? "Accepted" : "Wrong Answer"),
+        stderr: r.stderr || "",
+        compileOutput: unifiedEval.compilationError || "",
+        time: r.time ?? null,
+        memory: r.memory ?? null,
+      };
+    });
+
+    const actualEval = {
+      language: unifiedEval.language,
+      executionStatus: unifiedEval.executionStatus,
+      compilationError: unifiedEval.compilationError || "",
+    };
+
+    // Cache server-verified evaluation on CodingSession so Submit Code with identical code avoids redundant re-execution
+    if (codingSessionId) {
+      try {
+        const sessionDoc = await CodingSession.findOne({
+          sessionId: String(codingSessionId),
+          user: req.user._id,
+        });
+        if (sessionDoc) {
+          const targetIdx = Number(questionIndex);
+          const slot =
+            (Number.isFinite(targetIdx)
+              ? sessionDoc.questions.find((q) => q.questionIndex === targetIdx)
+              : null) ||
+            sessionDoc.questions.find(
+              (q) => q.questionId === String(questionId || "")
+            );
+          if (slot && !slot.locked) {
+            slot.lastRunCode = sourceCode;
+            slot.lastRunLanguage = normLang;
+            slot.lastRunEvaluation = {
+              language: normLang,
+              passed:
+                actualTotalCount > 0 &&
+                actualPassedCount === actualTotalCount &&
+                !actualEval.compilationError,
+              passedCount: actualPassedCount,
+              totalCount: actualTotalCount,
+              score: actualScore,
+              executionStatus: actualEval.executionStatus,
+              compilationError: actualEval.compilationError || "",
+              sampleOutput: sampleResults[0]?.actualOutput ?? "",
+              results: legacyResults,
+            };
+            await sessionDoc.save();
+          }
+        }
+      } catch {
+        // Non-fatal cache write failure
+      }
+    }
 
     return res.json({
       mode: "run",
       finalized: false,
       locked: false,
-      language: fullRun.language,
+      language: actualEval.language,
       passed:
-        tcTotalCount > 0 &&
-        tcPassedCount === tcTotalCount &&
-        !fullRun.compilationError,
-      passedCount: tcPassedCount,
-      totalCount: tcTotalCount,
-      score: tcScore,
-      executionStatus: fullRun.executionStatus,
-      compilationError: fullRun.compilationError || "",
-      sampleOutput:
-        exampleResults[0]?.actualOutput ?? fullRun.sampleOutput ?? "",
-      exampleResults,
-      results: testCaseResults,
+        actualTotalCount > 0 &&
+        actualPassedCount === actualTotalCount &&
+        !actualEval.compilationError,
+      passedCount: actualPassedCount,
+      totalCount: actualTotalCount,
+      score: actualScore,
+      executionStatus: actualEval.executionStatus,
+      compilationError: actualEval.compilationError || "",
+      sampleOutput: sampleResults[0]?.actualOutput ?? "",
+      sampleResults,
+      samplePassedCount,
+      sampleFailedCount,
+      sampleTotalCount,
+      actualResults,
+      actualPassedCount,
+      actualFailedCount,
+      actualTotalCount,
+      exampleResults: sampleResults,
+      results: legacyResults,
     });
   } catch (error) {
     const status = error instanceof CodeExecutionError ? error.statusCode : 500;
     return res.status(status).json({
       message: error.message || "Failed to run code.",
+      code: error instanceof CodeExecutionError ? error.code : "RUN_FAILED",
+      provider: error instanceof CodeExecutionError ? error.provider : "",
     });
   }
 });
@@ -751,11 +874,21 @@ router.post("/submit", protect, async (req, res) => {
           memory: null,
         })),
       };
+    } else if (
+      sessionSlot?.lastRunEvaluation &&
+      sessionSlot.lastRunCode === rawCode &&
+      sessionSlot.lastRunLanguage === normLang
+    ) {
+      // Reuse server-verified evaluation from the exact same code & language Run Code call
+      evaluation = sessionSlot.lastRunEvaluation;
     } else {
+      const { hiddenTestCases } = splitSampleAndHiddenTestCases(challenge);
+      const evalCases =
+        hiddenTestCases.length > 0 ? hiddenTestCases : allTestCases;
       evaluation = await evaluateCodingSubmission({
         code: rawCode,
         language: normLang,
-        testCases: allTestCases,
+        testCases: evalCases,
         includeHiddenDetails: false,
       });
     }
@@ -799,5 +932,7 @@ router.post("/submit", protect, async (req, res) => {
     });
   }
 });
+
+router.serializeCodingSessionPayload = serializeCodingSessionPayload;
 
 module.exports = router;

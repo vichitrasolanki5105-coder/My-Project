@@ -2636,6 +2636,50 @@ function getCodingQuestionsForSetup({
   );
 }
 
+function splitSampleAndHiddenTestCases(challenge) {
+  const allTestCases = Array.isArray(challenge?.testCases)
+    ? challenge.testCases
+    : [];
+  const rawExamples = Array.isArray(challenge?.examples)
+    ? challenge.examples
+    : [];
+
+  // Group 1: ONLY the sample examples provided in the coding question
+  const sampleTestCases =
+    rawExamples.length > 0
+      ? rawExamples.map((ex) => ({
+          input: String(ex?.input ?? ""),
+          expectedOutput: String(ex?.output ?? ""),
+          isHidden: false,
+        }))
+      : allTestCases
+          .filter((tc) => !tc.isHidden)
+          .slice(0, 3)
+          .map((tc) => ({
+            input: String(tc?.input ?? ""),
+            expectedOutput: String(tc?.expectedOutput ?? ""),
+            isHidden: false,
+          }));
+
+  // Group 2: Exactly 10 separate hidden test cases per question
+  const hiddenPool = allTestCases.filter((tc) => tc.isHidden);
+  const nonHiddenPool = allTestCases.filter((tc) => !tc.isHidden);
+  const combinedHidden = [...hiddenPool, ...nonHiddenPool];
+
+  const hiddenTestCases = [];
+  for (let i = 0; i < 10; i += 1) {
+    const src = combinedHidden[i] || combinedHidden[combinedHidden.length - 1];
+    if (!src) break;
+    hiddenTestCases.push({
+      input: String(src.input ?? ""),
+      expectedOutput: String(src.expectedOutput ?? ""),
+      isHidden: true,
+    });
+  }
+
+  return { sampleTestCases, hiddenTestCases };
+}
+
 module.exports = {
   CODING_LANGUAGES,
   CODING_QUESTIONS,
@@ -2647,5 +2691,6 @@ module.exports = {
   getCodingQuestionById,
   sanitizeCodingQuestionForClient,
   getCodingQuestionsForSetup,
+  splitSampleAndHiddenTestCases,
 };
 

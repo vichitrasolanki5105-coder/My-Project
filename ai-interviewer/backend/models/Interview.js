@@ -102,9 +102,18 @@ const interviewSchema = new mongoose.Schema(
     },
     interviewMode: {
       type: String,
-      enum: ["text", "voice", "coding"],
+      enum: ["text", "voice", "coding", "assessment"],
       default: "text",
       trim: true,
+    },
+    assessmentId: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    stageReport: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
     },
     codingLanguage: {
       type: String,

@@ -9,6 +9,7 @@ import "./App.css";
 import Dashboard from "./pages/Dashboard";
 import InterviewSetup from "./pages/InterviewSetup";
 import InterviewPage from "./pages/InterviewPage";
+import AssessmentFlow from "./components/AssessmentFlow";
 import Navbar from "./components/Navbar";
 import HeroCarousel from "./components/HeroCarousel";
 import FeaturesSection from "./components/FeaturesSection";
@@ -26,6 +27,7 @@ import {
   loginApi,
   getMeApi,
   getActiveCodingSessionApi,
+  getActiveAssessmentApi,
   exitCodingSessionApi,
 } from "./utils/api";
 
@@ -125,6 +127,29 @@ function App() {
     setAuthPage("login");
   }, [resetProtectedViews]);
 
+  const restoreActiveAssessment = useCallback(async () => {
+    try {
+      const data = await getActiveAssessmentApi();
+      if (data?.active && data?.assessment?.assessmentId) {
+        setInterviewDetails({
+          type: "3-Stage Assessment",
+          interviewMode: "assessment",
+          role: data.assessment.role,
+          difficulty: data.assessment.difficulty,
+          codingLanguage: data.assessment.codingLanguage,
+          assessment: data.assessment,
+        });
+        setShowDashboard(false);
+        setShowSetup(false);
+        setShowInterview(true);
+        return true;
+      }
+    } catch {
+      // Ignore if no active 3-stage assessment
+    }
+    return false;
+  }, []);
+
   const restoreActiveCodingSession = useCallback(async () => {
     try {
       const data = await getActiveCodingSessionApi();
@@ -175,7 +200,10 @@ function App() {
 
         setUser(data.user);
         setAuthSession(token, data.user);
-        await restoreActiveCodingSession();
+        const restoredAssessment = await restoreActiveAssessment();
+        if (!restoredAssessment) {
+          await restoreActiveCodingSession();
+        }
       })
       .catch(() => {
         if (!active) return;
@@ -191,7 +219,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, [handleUnauthorizedRedirect, restoreActiveCodingSession]);
+  }, [handleUnauthorizedRedirect, restoreActiveAssessment, restoreActiveCodingSession]);
 
   // PREVENT PROTECTED URL ACCESS VIA BROWSER HISTORY NAVIGATION
   useEffect(() => {
@@ -388,7 +416,10 @@ function App() {
       });
 
       setAuthPage(null);
-      const resumed = await restoreActiveCodingSession();
+      const restoredAssessment = await restoreActiveAssessment();
+      const resumed = restoredAssessment
+        ? true
+        : await restoreActiveCodingSession();
       if (!resumed) {
         navigateToDashboard();
       }
@@ -471,12 +502,23 @@ function App() {
   if (showInterview) {
     return (
       <ProtectedRoute user={user} onUnauthorized={handleUnauthorizedRedirect}>
-        <InterviewPage
-          details={interviewDetails}
-          onBack={handleBackToSetup}
-          onDashboard={handleBackToDashboard}
-          onAuthExpired={handleUnauthorizedRedirect}
-        />
+        {interviewDetails?.interviewMode === "assessment" &&
+        interviewDetails?.assessment ? (
+          <AssessmentFlow
+            key={interviewDetails.assessment.assessmentId}
+            initialAssessment={interviewDetails.assessment}
+            onBack={handleBackToSetup}
+            onDashboard={handleBackToDashboard}
+            onAuthExpired={handleUnauthorizedRedirect}
+          />
+        ) : (
+          <InterviewPage
+            details={interviewDetails}
+            onBack={handleBackToSetup}
+            onDashboard={handleBackToDashboard}
+            onAuthExpired={handleUnauthorizedRedirect}
+          />
+        )}
       </ProtectedRoute>
     );
   }

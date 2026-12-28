@@ -29,6 +29,9 @@ const questionStateSchema = new mongoose.Schema(
     score: { type: Number, default: 0 },
     timeTakenSeconds: { type: Number, default: 0 },
     results: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    lastRunCode: { type: String, default: "" },
+    lastRunLanguage: { type: String, default: "" },
+    lastRunEvaluation: { type: mongoose.Schema.Types.Mixed, default: null },
   },
   { _id: false }
 );

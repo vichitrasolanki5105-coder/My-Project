@@ -1,167 +1,119 @@
 import { useMemo, useState } from "react";
 import {
-  Activity,
   AlertTriangle,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Clock,
-  Cpu,
   FlaskConical,
   Loader2,
   Lock,
   Play,
-  Terminal,
+  ShieldCheck,
   XCircle,
 } from "lucide-react";
-import {
-  buildOutputLineDiff,
-  summarizeSubmissionCounts,
-} from "../utils/codingResults";
 import "./CodingResultsPanel.css";
 
 const ACTION_LOADING_TEXT = {
-  run: "Running code against sample examples & all 10 test cases...",
+  run: "Running Sample Test Cases and all 10 Actual Test Cases...",
   custom: "Executing code with your custom stdin input...",
   submit: "Finalizing and saving your submission...",
 };
 
-const MODE_LABEL = {
-  run: "Full Run (10 Test Cases)",
-  sample: "Sample Examples Run",
-  custom: "Custom Input Run",
-  submit: "Submitted",
-};
-
-function renderWhitespaceVisible(text) {
-  if (text === null) return "∅ (missing line)";
-  if (text === "") return "↵ (blank line)";
-  return text;
+function formatExecTime(val) {
+  const num = Number(val);
+  if (val !== null && val !== undefined && val !== "" && Number.isFinite(num) && num >= 0) {
+    return `${num.toFixed(2)}s`;
+  }
+  return "N/A";
 }
 
-function summarizeRuntimeAndMemory(results = []) {
-  const validTimes = results
-    .map((r) => Number(r?.time))
-    .filter((n) => Number.isFinite(n) && n >= 0);
-  const validMemories = results
-    .map((r) => Number(r?.memory))
-    .filter((n) => Number.isFinite(n) && n > 0);
-
-  return {
-    runtime: validTimes.length > 0 ? Math.max(...validTimes).toFixed(3) : null,
-    memory: validMemories.length > 0 ? Math.max(...validMemories) : null,
-  };
+function formatMemory(val) {
+  const num = Number(val);
+  if (val !== null && val !== undefined && val !== "" && Number.isFinite(num) && num > 0) {
+    return `${Math.round(num)} KB`;
+  }
+  return "N/A";
 }
 
 export default function CodingResultsPanel({
   submission,
   running = false,
   runningAction = "run",
-  activeTab = "testcases",
-  onTabChange,
-  selectedCaseIndex = 0,
-  onSelectCase,
+  onRunCode,
   customStdin = "",
   onCustomStdinChange,
   onRunCustomInput,
   disabled = false,
 }) {
-  const [internalTab, setInternalTab] = useState("testcases");
-  const currentTab = onTabChange ? activeTab : internalTab;
-  const switchTab = (tab) => {
-    if (onTabChange) onTabChange(tab);
-    else setInternalTab(tab);
-  };
+  // Two separate tabs: "sample" (Sample Test Case) and "actual" (Actual Test Case)
+  const [activeTab, setActiveTab] = useState("sample");
 
-  // Strict rule: before execution (submission is null) or during execution, show ZERO test cases or PASS/FAIL statuses
-  const executedResults = useMemo(
-    () => (Array.isArray(submission?.results) ? submission.results : []),
-    [submission]
-  );
-
-  const exampleResults = useMemo(() => {
+  const sampleResults = useMemo(() => {
     if (!submission) return [];
-    if (Array.isArray(submission.exampleResults) && submission.exampleResults.length > 0) {
+    if (Array.isArray(submission.sampleResults)) {
+      return submission.sampleResults;
+    }
+    if (Array.isArray(submission.exampleResults)) {
       return submission.exampleResults;
     }
-    if (submission.mode === "sample" || submission.mode === "run") {
-      return executedResults
-        .filter((r) => !r?.isHidden)
-        .slice(0, 3)
-        .map((r, idx) => ({
-          exampleIndex: idx + 1,
-          input: r.input,
-          expectedOutput: r.expectedOutput,
-          actualOutput: r.actualOutput,
-          passed: r.passed,
-          statusDescription: r.statusDescription,
-          stderr: r.stderr,
-          compileOutput: r.compileOutput,
-          time: r.time,
-          memory: r.memory,
-        }));
+    return [];
+  }, [submission]);
+
+  const actualResults = useMemo(() => {
+    if (!submission) return [];
+    if (Array.isArray(submission.actualResults)) {
+      return submission.actualResults;
     }
     return [];
-  }, [executedResults, submission]);
+  }, [submission]);
 
-  const { passedCount, failedCount, totalCount } = useMemo(
-    () => summarizeSubmissionCounts(submission),
-    [submission]
-  );
+  const samplePassed = Number.isFinite(Number(submission?.samplePassedCount))
+    ? Number(submission.samplePassedCount)
+    : sampleResults.filter((r) => r?.passed).length;
+  const sampleTotal = Number.isFinite(Number(submission?.sampleTotalCount))
+    ? Number(submission.sampleTotalCount)
+    : sampleResults.length;
+  const sampleFailed = Math.max(0, sampleTotal - samplePassed);
 
-  const { runtime, memory } = useMemo(
-    () => summarizeRuntimeAndMemory(executedResults),
-    [executedResults]
-  );
+  const actualPassed = Number.isFinite(Number(submission?.actualPassedCount))
+    ? Number(submission.actualPassedCount)
+    : actualResults.filter((r) => r?.passed).length;
+  const actualTotal = Number.isFinite(Number(submission?.actualTotalCount))
+    ? Number(submission.actualTotalCount)
+    : actualResults.length;
+  const actualFailed = Number.isFinite(Number(submission?.actualFailedCount))
+    ? Number(submission.actualFailedCount)
+    : Math.max(0, actualTotal - actualPassed);
 
-  const activeStderr =
-    executedResults.find((r) => r?.stderr)?.stderr ||
-    exampleResults.find((e) => e?.stderr)?.stderr ||
-    "";
-
-  const programOutputText = useMemo(() => {
-    if (!submission || submission.compilationError) return "";
-    if (submission.sampleOutput !== undefined && submission.sampleOutput !== "") {
-      return submission.sampleOutput;
-    }
-    const firstVisible = executedResults.find((r) => !r?.isHidden);
-    return firstVisible?.actualOutput ?? "";
-  }, [executedResults, submission]);
-
-  const handleToggleRow = (idx) => {
-    if (!onSelectCase) return;
-    onSelectCase(selectedCaseIndex === idx ? -1 : idx);
-  };
+  const hasRunResults = Boolean(submission) && !running;
+  const hasActualResults = hasRunResults && actualResults.length > 0;
 
   return (
     <section
-      className="coding-console-shell"
-      aria-label="Test Cases and Output Panel"
+      className="coding-console-shell tc-panel-v2"
+      aria-label="Sample and Actual Test Cases Panel"
     >
-      <div className="coding-console-header">
+      {/* Top Bar: Two Separate Tabs + Run Code Button on the Top-Right */}
+      <div className="tc-panel-topbar">
         <div
-          className="coding-console-tabs"
+          className="tc-panel-tabs"
           role="tablist"
-          aria-label="Console view tabs"
+          aria-label="Test case groups"
         >
           <button
             type="button"
             role="tab"
-            aria-selected={currentTab === "testcases"}
-            className={`coding-console-tab ${
-              currentTab === "testcases" ? "active" : ""
-            }`}
-            onClick={() => switchTab("testcases")}
+            aria-selected={activeTab === "sample"}
+            className={`tc-panel-tab ${activeTab === "sample" ? "active" : ""}`}
+            onClick={() => setActiveTab("sample")}
           >
             <FlaskConical size={14} />
-            <span>Test Cases</span>
-            {submission && !running && totalCount > 0 && (
+            <span>Sample Test Case</span>
+            {hasRunResults && sampleTotal > 0 && (
               <span
-                className={`console-tab-badge ${
-                  submission.passed ? "pass" : "fail"
+                className={`tc-tab-count ${
+                  sampleFailed === 0 ? "pass" : "fail"
                 }`}
               >
-                {passedCount}/{totalCount}
+                {samplePassed}/{sampleTotal}
               </span>
             )}
           </button>
@@ -169,59 +121,44 @@ export default function CodingResultsPanel({
           <button
             type="button"
             role="tab"
-            aria-selected={currentTab === "output"}
-            className={`coding-console-tab ${
-              currentTab === "output" ? "active" : ""
-            }`}
-            onClick={() => switchTab("output")}
+            aria-selected={activeTab === "actual"}
+            className={`tc-panel-tab ${activeTab === "actual" ? "active" : ""}`}
+            onClick={() => setActiveTab("actual")}
           >
-            <Terminal size={14} />
-            <span>Output</span>
-            {submission && !running && (
+            <ShieldCheck size={14} />
+            <span>Actual Test Case</span>
+            {hasActualResults && (
               <span
-                className={`console-status-dot ${
-                  submission.passed ? "pass" : "fail"
+                className={`tc-tab-count ${
+                  actualFailed === 0 ? "pass" : "fail"
                 }`}
-                aria-hidden="true"
-              />
+              >
+                {actualPassed}/{actualTotal}
+              </span>
             )}
           </button>
         </div>
 
-        {submission && !running && (
-          <div className="coding-console-summary">
-            <span
-              className={`coding-verdict-chip ${
-                submission.passed ? "pass" : "fail"
-              }`}
+        <div className="tc-panel-actions">
+          {onRunCode && (
+            <button
+              type="button"
+              className="tc-panel-run-btn"
+              disabled={disabled || running}
+              onClick={onRunCode}
             >
-              {submission.passed ? (
-                <CheckCircle2 size={14} />
+              {running && runningAction === "run" ? (
+                <Loader2 size={14} className="coding-spin-icon" />
               ) : (
-                <XCircle size={14} />
+                <Play size={14} />
               )}
-              <span>
-                {passedCount}/{totalCount} Test Cases Passed ({failedCount} Failed)
-              </span>
-            </span>
-
-            {submission.mode && (
-              <span className="console-mode-tag">
-                {MODE_LABEL[submission.mode] || submission.mode}
-              </span>
-            )}
-
-            <span
-              className={`coding-score-badge ${
-                submission.passed ? "pass" : "fail"
-              }`}
-            >
-              {submission.score ?? 0}/100
-            </span>
-          </div>
-        )}
+              <span>{running && runningAction === "run" ? "Running..." : "Run Code"}</span>
+            </button>
+          )}
+        </div>
       </div>
 
+      {/* Loading State */}
       {running ? (
         <div className="coding-console-loading" role="status" aria-live="polite">
           <Loader2 size={20} className="coding-spin-icon" />
@@ -231,36 +168,13 @@ export default function CodingResultsPanel({
                 "Executing code in isolated sandbox..."}
             </strong>
             <span>
-              Previous results are cleared while evaluating test cases independently.
+              Sample examples and all 10 hidden test cases are evaluated as separate groups.
             </span>
           </div>
         </div>
       ) : (
-        <div className="coding-console-body">
-          {submission && (submission.finalized || submission.mode === "submit") && (
-            <div
-              className={`coding-final-banner ${
-                submission.autoSubmitted ? "is-auto" : "is-manual"
-              }`}
-              role="status"
-            >
-              {submission.autoSubmitted ? (
-                <Clock size={16} />
-              ) : (
-                <CheckCircle2 size={16} />
-              )}
-              <span>
-                {submission.autoSubmitted
-                  ? `Time is up! Your code has been automatically submitted. Final Score: ${
-                      submission.score ?? 0
-                    }/100 (${passedCount}/${totalCount} Test Cases Passed • ${failedCount} Failed).`
-                  : `Question Submitted Successfully — Final Score: ${
-                      submission.score ?? 0
-                    }/100 (${passedCount}/${totalCount} Test Cases Passed • ${failedCount} Failed). This question is now permanently locked.`}
-              </span>
-            </div>
-          )}
-
+        <div className="tc-panel-body">
+          {/* Compilation Error Banner */}
           {submission?.compilationError && (
             <div className="coding-compile-error-box" role="alert">
               <div className="coding-error-heading">
@@ -271,204 +185,107 @@ export default function CodingResultsPanel({
             </div>
           )}
 
-          {/* TEST CASES TAB (Vertical Expandable List Only After Execution) */}
-          {currentTab === "testcases" && (
-            <div className="coding-tab-pane" role="tabpanel">
-              {!submission || executedResults.length === 0 ? (
-                <div className="coding-empty-console">
-                  Test cases are hidden before execution. Click{" "}
-                  <strong>Run Code</strong> to test against sample examples, or{" "}
-                  <strong>Submit Code</strong> to evaluate all 10 test cases.
+          {/* TAB 1: SAMPLE TEST CASE (Examples ONLY) */}
+          {activeTab === "sample" && (
+            <div className="tc-tab-content" role="tabpanel">
+              {!hasRunResults || sampleResults.length === 0 ? (
+                <div className="tc-empty-state">
+                  <FlaskConical size={22} />
+                  <p>
+                    Click <strong>Run Code</strong> to execute the question&apos;s sample examples and view input, expected output, your output, execution time, and status.
+                  </p>
                 </div>
               ) : (
                 <>
-                  <div className="coding-vertical-summary-bar">
-                    <span className="summary-total">
-                      <strong>
-                        {passedCount}/{totalCount} Test Cases Passed
-                      </strong>
+                  <div className="tc-counter-bar">
+                    <span className="tc-counter-title">
+                      Sample Test Cases ({sampleTotal})
                     </span>
-                    <div className="summary-counters">
-                      <span className="count-pill pass">{passedCount} Passed</span>
-                      <span className="count-pill fail">{failedCount} Failed</span>
+                    <div className="tc-counter-badges">
+                      <span className="tc-counter-pill pass">
+                        <CheckCircle2 size={13} />
+                        Passed: {samplePassed}
+                      </span>
+                      <span className="tc-counter-divider">|</span>
+                      <span className="tc-counter-pill fail">
+                        <XCircle size={13} />
+                        Failed: {sampleFailed}
+                      </span>
                     </div>
                   </div>
 
-                  <div
-                    className="coding-tc-vertical-list"
-                    role="list"
-                    aria-label="Test case results list"
-                  >
-                    {executedResults.map((tc, idx) => {
-                      const isExpanded = idx === selectedCaseIndex;
-                      const diff =
-                        !tc.isHidden && !tc.passed
-                          ? buildOutputLineDiff(tc.expectedOutput, tc.actualOutput)
-                          : null;
-
-                      return (
-                        <div
-                          key={tc.testCaseIndex ?? idx}
-                          role="listitem"
-                          className={`coding-tc-row-card ${
-                            tc.passed ? "tc-pass" : "tc-fail"
-                          } ${isExpanded ? "is-expanded" : ""}`}
-                        >
-                          <button
-                            type="button"
-                            className="coding-tc-row-trigger"
-                            aria-expanded={isExpanded}
-                            onClick={() => handleToggleRow(idx)}
+                  <div className="tc-table-scroll">
+                    <table className="tc-results-table">
+                      <thead>
+                        <tr>
+                          <th>Test Case</th>
+                          <th>Input</th>
+                          <th>Expected Output</th>
+                          <th>Your Output</th>
+                          <th>Time</th>
+                          <th>Status</th>
+                          <th>Result</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {sampleResults.map((tc, idx) => (
+                          <tr
+                            key={`sample-${tc.testCaseIndex ?? idx}`}
+                            className={tc.passed ? "row-pass" : "row-fail"}
                           >
-                            <div className="tc-row-left">
-                              <span
-                                className={`tc-status-dot ${
-                                  tc.passed ? "pass" : "fail"
+                            <td className="tc-cell-name">
+                              Sample Test Case {tc.testCaseIndex ?? idx + 1}
+                            </td>
+                            <td>
+                              <pre className="tc-cell-pre">
+                                {tc.input !== undefined && tc.input !== ""
+                                  ? tc.input
+                                  : "(empty)"}
+                              </pre>
+                            </td>
+                            <td>
+                              <pre className="tc-cell-pre">
+                                {tc.expectedOutput !== undefined &&
+                                tc.expectedOutput !== ""
+                                  ? tc.expectedOutput
+                                  : "(empty)"}
+                              </pre>
+                            </td>
+                            <td>
+                              <pre
+                                className={`tc-cell-pre ${
+                                  tc.passed ? "out-pass" : "out-fail"
                                 }`}
-                                aria-hidden="true"
-                              />
-                              <strong>
-                                Test Case {tc.testCaseIndex ?? idx + 1}
-                              </strong>
-                              {tc.isHidden && (
-                                <span className="tc-hidden-badge">
-                                  <Lock size={11} />
-                                  Hidden
-                                </span>
+                              >
+                                {tc.actualOutput !== undefined &&
+                                tc.actualOutput !== ""
+                                  ? tc.actualOutput
+                                  : "(no output)"}
+                              </pre>
+                              {tc.stderr && (
+                                <pre className="tc-cell-stderr">{tc.stderr}</pre>
                               )}
-                            </div>
-
-                            <div className="tc-row-right">
+                            </td>
+                            <td className="tc-cell-mono">
+                              {formatExecTime(tc.time)}
+                            </td>
+                            <td className="tc-cell-status">
+                              {tc.statusDescription ||
+                                (tc.passed ? "Accepted" : "Wrong Answer")}
+                            </td>
+                            <td>
                               <span
-                                className={`tc-badge-verdict ${
+                                className={`tc-verdict-badge ${
                                   tc.passed ? "pass" : "fail"
                                 }`}
                               >
                                 {tc.passed ? "PASS" : "FAIL"}
                               </span>
-                              {isExpanded ? (
-                                <ChevronUp size={15} />
-                              ) : (
-                                <ChevronDown size={15} />
-                              )}
-                            </div>
-                          </button>
-
-                          {isExpanded && (
-                            <div className="coding-tc-row-details">
-                              {tc.isHidden ? (
-                                <div className="coding-hidden-case-note">
-                                  <Lock size={15} />
-                                  <div>
-                                    <strong>
-                                      {tc.statusDescription || (tc.passed ? "Accepted" : "Failed")}
-                                      {tc.time ? ` • ${tc.time}s` : ""}
-                                      {tc.memory ? ` • ${tc.memory} KB` : ""}
-                                    </strong>
-                                    <span>
-                                      {tc.passed
-                                        ? "Hidden test case passed. Confidential input and expected output are hidden."
-                                        : `Hidden test case failed (${tc.statusDescription}). Confidential input and expected output are hidden.`}
-                                    </span>
-                                  </div>
-                                </div>
-                              ) : (
-                                <div className="coding-tc-io-stack">
-                                  <div className="coding-io-block">
-                                    <small>Input</small>
-                                    <pre>
-                                      {tc.input && tc.input !== ""
-                                        ? tc.input
-                                        : "(empty)"}
-                                    </pre>
-                                  </div>
-
-                                  <div className="coding-io-block">
-                                    <small>Expected Output</small>
-                                    <pre>
-                                      {tc.expectedOutput !== undefined &&
-                                      tc.expectedOutput !== ""
-                                        ? tc.expectedOutput
-                                        : "(empty)"}
-                                    </pre>
-                                  </div>
-
-                                  <div
-                                    className={`coding-io-block ${
-                                      tc.passed ? "io-match" : "io-mismatch"
-                                    }`}
-                                  >
-                                    <small>Your Output</small>
-                                    <pre>
-                                      {tc.actualOutput !== undefined &&
-                                      tc.actualOutput !== ""
-                                        ? tc.actualOutput
-                                        : "(no output)"}
-                                    </pre>
-                                  </div>
-                                </div>
-                              )}
-
-                              {diff && diff.hasDiff && (
-                                <div className="coding-diff-box">
-                                  <div className="coding-diff-head">
-                                    <Terminal size={14} />
-                                    <span>
-                                      Line Diff (Expected {diff.expectedLineCount}{" "}
-                                      {diff.expectedLineCount === 1
-                                        ? "line"
-                                        : "lines"}{" "}
-                                      vs Your {diff.actualLineCount}{" "}
-                                      {diff.actualLineCount === 1
-                                        ? "line"
-                                        : "lines"}
-                                      )
-                                    </span>
-                                  </div>
-                                  <div className="coding-diff-rows">
-                                    {diff.rows.map((row) => (
-                                      <div
-                                        key={row.lineNumber}
-                                        className={`coding-diff-row ${
-                                          row.matches ? "diff-ok" : "diff-bad"
-                                        }`}
-                                      >
-                                        <span className="diff-ln">
-                                          L{row.lineNumber}
-                                        </span>
-                                        <code className="diff-exp">
-                                          {renderWhitespaceVisible(
-                                            row.expectedLine
-                                          )}
-                                        </code>
-                                        <code className="diff-act">
-                                          {renderWhitespaceVisible(
-                                            row.actualLine
-                                          )}
-                                        </code>
-                                      </div>
-                                    ))}
-                                  </div>
-                                </div>
-                              )}
-
-                              {tc.stderr && (
-                                <div
-                                  className="coding-runtime-error-box"
-                                  role="alert"
-                                >
-                                  <div className="coding-error-heading">
-                                    <AlertTriangle size={14} />
-                                    <strong>Runtime Error / Standard Error</strong>
-                                  </div>
-                                  <pre>{tc.stderr}</pre>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 </>
               )}
@@ -504,151 +321,87 @@ export default function CodingResultsPanel({
             </div>
           )}
 
-          {/* OUTPUT TAB (Sample Examples + Program Output + Errors) */}
-          {currentTab === "output" && (
-            <div className="coding-tab-pane" role="tabpanel">
-              {!submission ? (
-                <div className="coding-empty-console">
-                  Click <strong>Run Code</strong> to execute your code against
-                  the question examples and inspect actual output, PASS/FAIL
-                  status, runtime, and errors.
+          {/* TAB 2: ACTUAL TEST CASE (10 Hidden Test Cases ONLY) */}
+          {activeTab === "actual" && (
+            <div className="tc-tab-content" role="tabpanel">
+              {!hasActualResults ? (
+                <div className="tc-empty-state">
+                  <Lock size={22} />
+                  <p>Run your code to evaluate actual test cases.</p>
+                  <span>
+                    All 10 hidden test cases remain confidential before and after execution.
+                  </span>
                 </div>
               ) : (
-                <div className="coding-output-pane">
-                  <div className="coding-output-metrics-row">
-                    <div className="output-metric-card">
-                      <small>Execution Status</small>
-                      <strong
-                        className={submission.passed ? "text-pass" : "text-fail"}
-                      >
-                        <Activity size={14} />
-                        {submission.executionStatus || "Completed"}
-                      </strong>
-                    </div>
-
-                    <div className="output-metric-card">
-                      <small>Test Cases</small>
-                      <strong>
-                        {passedCount}/{totalCount} Passed ({failedCount} Failed)
-                      </strong>
-                    </div>
-
-                    <div className="output-metric-card">
-                      <small>Runtime</small>
-                      <strong>
-                        <Clock size={14} />
-                        {runtime ? `${runtime} s` : "N/A"}
-                      </strong>
-                    </div>
-
-                    <div className="output-metric-card">
-                      <small>Memory Usage</small>
-                      <strong>
-                        <Cpu size={14} />
-                        {memory ? `${memory} KB` : "N/A"}
-                      </strong>
+                <>
+                  <div className="tc-counter-bar">
+                    <span className="tc-counter-title">
+                      Actual Test Cases (Hidden Evaluation)
+                    </span>
+                    <div className="tc-counter-badges">
+                      <span className="tc-counter-pill pass">
+                        <CheckCircle2 size={13} />
+                        Passed: {actualPassed}
+                      </span>
+                      <span className="tc-counter-divider">|</span>
+                      <span className="tc-counter-pill fail">
+                        <XCircle size={13} />
+                        Failed: {actualFailed}
+                      </span>
                     </div>
                   </div>
 
-                  {activeStderr && (
-                    <div className="coding-runtime-error-box" role="alert">
-                      <div className="coding-error-heading">
-                        <AlertTriangle size={14} />
-                        <strong>Runtime Error / Standard Error</strong>
-                      </div>
-                      <pre>{activeStderr}</pre>
-                    </div>
-                  )}
-
-                  {/* Question Examples (Example 1, Example 2, Example 3) executed via Judge0 */}
-                  {exampleResults.length > 0 && !submission.compilationError && (
-                    <div className="coding-examples-output-list">
-                      {exampleResults.map((ex, idx) => (
-                        <div
-                          key={ex.exampleIndex ?? idx}
-                          className={`coding-example-output-card ${
-                            ex.passed ? "ex-pass" : "ex-fail"
-                          }`}
-                        >
-                          <div className="coding-example-output-head">
-                            <strong>
-                              Example {ex.exampleIndex ?? idx + 1}
-                            </strong>
-                            <span
-                              className={`tc-badge-verdict ${
-                                ex.passed ? "pass" : "fail"
-                              }`}
-                            >
-                              {ex.passed ? "PASS" : "FAIL"}
-                            </span>
-                          </div>
-
-                          <div className="coding-tc-io-stack">
-                            <div className="coding-io-block">
-                              <small>Input</small>
-                              <pre>
-                                {ex.input !== undefined && ex.input !== ""
-                                  ? ex.input
-                                  : "(empty)"}
-                              </pre>
-                            </div>
-
-                            <div className="coding-io-block">
-                              <small>Expected Output</small>
-                              <pre>
-                                {ex.expectedOutput !== undefined &&
-                                ex.expectedOutput !== ""
-                                  ? ex.expectedOutput
-                                  : "(empty)"}
-                              </pre>
-                            </div>
-
-                            <div
-                              className={`coding-io-block ${
-                                ex.passed ? "io-match" : "io-mismatch"
-                              }`}
-                            >
-                              <small>Actual Output</small>
-                              <pre>
-                                {ex.actualOutput !== undefined &&
-                                ex.actualOutput !== ""
-                                  ? ex.actualOutput
-                                  : "(no output)"}
-                              </pre>
-                            </div>
-                          </div>
-
-                          {ex.stderr && (
-                            <div
-                              className="coding-runtime-error-box"
-                              role="alert"
-                            >
-                              <div className="coding-error-heading">
-                                <AlertTriangle size={14} />
-                                <strong>Runtime Error</strong>
-                              </div>
-                              <pre>{ex.stderr}</pre>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {!submission.compilationError && exampleResults.length === 0 && (
-                    <div className="coding-sample-output-box">
-                      <div className="coding-sample-output-head">
-                        <Terminal size={14} />
-                        <strong>Actual Program Output</strong>
-                      </div>
-                      <pre>
-                        {programOutputText !== ""
-                          ? programOutputText
-                          : "(no stdout produced)"}
-                      </pre>
-                    </div>
-                  )}
-                </div>
+                  <div className="tc-table-scroll">
+                    <table className="tc-results-table">
+                      <thead>
+                        <tr>
+                          <th>Test Case</th>
+                          <th>Execution Status</th>
+                          <th>Execution Time</th>
+                          <th>Memory</th>
+                          <th>Result</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {actualResults.map((tc, idx) => (
+                          <tr
+                            key={`actual-${tc.testCaseIndex ?? idx}`}
+                            className={tc.passed ? "row-pass" : "row-fail"}
+                          >
+                            <td className="tc-cell-name">
+                              <span className="tc-actual-label">
+                                <Lock size={12} />
+                                Test Case {tc.testCaseIndex ?? idx + 1}
+                              </span>
+                            </td>
+                            <td className="tc-cell-status">
+                              {tc.statusDescription ||
+                                (tc.passed ? "Accepted" : "Wrong Answer")}
+                              {tc.stderr && (
+                                <pre className="tc-cell-stderr">{tc.stderr}</pre>
+                              )}
+                            </td>
+                            <td className="tc-cell-mono">
+                              {formatExecTime(tc.time)}
+                            </td>
+                            <td className="tc-cell-mono">
+                              {formatMemory(tc.memory)}
+                            </td>
+                            <td>
+                              <span
+                                className={`tc-verdict-badge ${
+                                  tc.passed ? "pass" : "fail"
+                                }`}
+                              >
+                                {tc.passed ? "PASS" : "FAIL"}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </div>
           )}
