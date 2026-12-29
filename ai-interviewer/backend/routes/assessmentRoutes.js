@@ -22,6 +22,14 @@ const {
 const { getQuestionsForSetup } = require("../data/questionBank");
 const { serializeCodingSessionPayload } = require("./codingRoutes");
 const {
+  getAppBaseUrl,
+  dispatchEmailInBackground,
+} = require("../services/emailService");
+const {
+  buildInterviewCompletionEmail,
+  buildPerformanceReportEmail,
+} = require("../services/emailTemplates");
+const {
   hasValidGeminiKey,
   generatePersonalizedCodingQuestions,
   generatePersonalizedMcqQuestions,
@@ -1642,6 +1650,43 @@ router.post(
       assessment.currentStage = "completed";
       assessment.completedInterviewId = interview._id;
       await assessment.save();
+
+      const resultsUrl = `${getAppBaseUrl(req)}/dashboard`;
+      dispatchEmailInBackground({
+        user: req.user,
+        emailType: "interview_completion",
+        eventKey: `interview_completion:${interview._id}`,
+        preferenceKey: "interviewResultEmails",
+        to: req.user.email,
+        template: buildInterviewCompletionEmail({
+          name: req.user.name,
+          role: assessment.role,
+          difficulty: assessment.difficulty,
+          score: overallScore,
+          performance,
+          totalQuestions: totalAllQuestions,
+          interviewMode: "3-Stage Assessment",
+          resultsUrl,
+        }),
+      });
+      dispatchEmailInBackground({
+        user: req.user,
+        emailType: "performance_report",
+        eventKey: `performance_report:${interview._id}`,
+        preferenceKey: "performanceReportEmails",
+        to: req.user.email,
+        template: buildPerformanceReportEmail({
+          name: req.user.name,
+          role: assessment.role,
+          overallScore,
+          mcqScore,
+          codingScore,
+          voiceWrittenScore: vwScore,
+          strengths: summaryResult.strengths || [],
+          suggestions: summaryResult.suggestions || [],
+          resultsUrl,
+        }),
+      });
 
       return res.status(201).json({
         message: "3-Stage Interview Assessment Completed Successfully!",

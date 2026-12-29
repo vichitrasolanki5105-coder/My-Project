@@ -11,6 +11,7 @@ import InterviewSetup from "./pages/InterviewSetup";
 import InterviewPage from "./pages/InterviewPage";
 import PracticeMode from "./pages/PracticeMode";
 import Leaderboard from "./pages/Leaderboard";
+import LearningRoadmap from "./pages/LearningRoadmap";
 import AssessmentFlow from "./components/AssessmentFlow";
 import Navbar from "./components/Navbar";
 import HeroCarousel from "./components/HeroCarousel";
@@ -18,6 +19,7 @@ import FeaturesSection from "./components/FeaturesSection";
 import HowItWorksSection from "./components/HowItWorksSection";
 import PricingSection from "./components/PricingSection";
 import AuthModal from "./components/AuthModal";
+import ResetPasswordModal from "./components/ResetPasswordModal";
 import ProtectedRoute from "./components/ProtectedRoute";
 
 import {
@@ -33,7 +35,7 @@ import {
   exitCodingSessionApi,
 } from "./utils/api";
 
-const PROTECTED_PATHS = ["/dashboard", "/setup", "/interview", "/practice", "/leaderboard"];
+const PROTECTED_PATHS = ["/dashboard", "/setup", "/interview", "/practice", "/leaderboard", "/roadmap"];
 
 function isProtectedPath(pathname) {
   return PROTECTED_PATHS.includes(String(pathname || "").toLowerCase());
@@ -90,6 +92,15 @@ function App() {
   const [showInterview, setShowInterview] = useState(false);
   const [showPractice, setShowPractice] = useState(false);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [showRoadmap, setShowRoadmap] = useState(false);
+  const [resetToken, setResetToken] = useState(() => {
+    try {
+      if (typeof window === "undefined") return "";
+      return new URLSearchParams(window.location.search).get("resetToken") || "";
+    } catch {
+      return "";
+    }
+  });
 
   const [interviewDetails, setInterviewDetails] = useState(null);
 
@@ -522,10 +533,27 @@ function App() {
     setShowLeaderboard(true);
   };
 
+  const handleOpenRoadmap = () => {
+    if (!user || !getAuthToken()) {
+      openLogin("Please sign in to access your Learning Roadmap.");
+      return;
+    }
+    if (typeof window !== "undefined" && window.location.pathname !== "/roadmap") {
+      window.history.pushState(null, "", "/roadmap");
+    }
+    setShowDashboard(false);
+    setShowSetup(false);
+    setShowInterview(false);
+    setShowPractice(false);
+    setShowLeaderboard(false);
+    setShowRoadmap(true);
+  };
+
   // BACK TO DASHBOARD
   const handleBackToDashboard = () => {
     setShowPractice(false);
     setShowLeaderboard(false);
+    setShowRoadmap(false);
     navigateToDashboard();
   };
 
@@ -566,6 +594,34 @@ function App() {
         <InterviewSetup
           onBack={handleBackToDashboard}
           onStart={handleStartInterview}
+          onAuthExpired={handleUnauthorizedRedirect}
+        />
+      </ProtectedRoute>
+    );
+  }
+
+  // LEARNING ROADMAP PAGE (PROTECTED)
+  if (showRoadmap) {
+    return (
+      <ProtectedRoute user={user} onUnauthorized={handleUnauthorizedRedirect}>
+        <LearningRoadmap
+          onBackHome={() => {
+            setShowRoadmap(false);
+            navigateToHome();
+          }}
+          onOpenPractice={() => {
+            setShowRoadmap(false);
+            handleOpenPractice();
+          }}
+          onOpenMockInterview={() => {
+            setShowRoadmap(false);
+            handleStartSetup();
+          }}
+          onOpenLeaderboard={() => {
+            setShowRoadmap(false);
+            handleOpenLeaderboard();
+          }}
+          onOpenDashboard={handleBackToDashboard}
           onAuthExpired={handleUnauthorizedRedirect}
         />
       </ProtectedRoute>
@@ -625,6 +681,7 @@ function App() {
           onBackHome={navigateToHome}
           onLogout={handleLogout}
           onStartInterview={handleStartSetup}
+          onOpenRoadmap={handleOpenRoadmap}
         />
       </ProtectedRoute>
     );
@@ -636,6 +693,7 @@ function App() {
       <Navbar
         user={user}
         onOpenPractice={handleOpenPractice}
+        onOpenRoadmap={handleOpenRoadmap}
         onOpenLeaderboard={handleOpenLeaderboard}
         onOpenDashboard={handleOpenDashboard}
         onOpenLogin={() => openLogin("")}
@@ -749,6 +807,22 @@ function App() {
           onClose={closeAuth}
           onSwitchToLogin={() => openLogin("")}
           onSwitchToSignup={openSignup}
+        />
+      )}
+
+      {/* PASSWORD RESET MODAL (FROM EMAIL LINK) */}
+      {resetToken && (
+        <ResetPasswordModal
+          token={resetToken}
+          onClose={() => {
+            setResetToken("");
+            window.history.replaceState(null, "", window.location.pathname || "/");
+          }}
+          onSuccess={() => {
+            setResetToken("");
+            window.history.replaceState(null, "", "/");
+            openLogin("");
+          }}
         />
       )}
     </div>

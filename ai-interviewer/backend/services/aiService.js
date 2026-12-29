@@ -888,6 +888,53 @@ Return ONLY valid JSON summarizing real observed results (never fabricate scores
   };
 }
 
+// Generate Personalized Learning Roadmap based strictly on real observed user performance
+async function generateLearningRoadmapPlan({
+  targetRole = "Full Stack Developer",
+  analysis = {},
+}) {
+  const prompt = `
+You are an expert technical career mentor creating a structured, realistic Learning Roadmap for a candidate preparing for ${sanitizeUntrustedText(
+    targetRole,
+    120
+  )} interviews.
+
+Use ONLY the real performance signals below (do not invent fake scores):
+${JSON.stringify(analysis)}
+
+Return ONLY valid JSON:
+{
+  "summary": "Brief personalized summary of where the candidate stands",
+  "nextTopic": "Best single topic to study next",
+  "reviseTopic": "Topic most needing revision",
+  "codingFocus": "Specific coding concept to practice",
+  "attentionArea": "Highest-priority improvement area",
+  "dailyPlan": [
+    { "day": "Day 1", "goal": "Clear daily target", "minutes": 45 }
+  ],
+  "topics": [
+    {
+      "name": "Topic Name",
+      "level": "Beginner",
+      "dailyTarget": "30 min concept review + 5 MCQs",
+      "practiceRecommendations": ["Specific practice question or drill"],
+      "codingRecommendations": ["Specific coding problem type"],
+      "revisionSuggestions": ["Focused revision tip"]
+    }
+  ]
+}
+
+Generate 6 to 9 ordered topics spanning Beginner, Intermediate, and Advanced levels.
+`;
+
+  const result = await generateAIResponse(prompt);
+  if (!result || !Array.isArray(result.topics) || result.topics.length === 0) {
+    throw new Error("AI returned an invalid roadmap structure.");
+  }
+
+  return result;
+}
+
 module.exports = {
   generateInterviewFeedback,
   generateResumeQuestions,
@@ -896,6 +943,7 @@ module.exports = {
   generateVoiceWrittenStageQuestions,
   evaluateSingleWrittenVoiceAnswer,
   generateAssessmentFinalSummary,
+  generateLearningRoadmapPlan,
   hasValidGeminiKey,
   buildGeminiHttpError,
 };

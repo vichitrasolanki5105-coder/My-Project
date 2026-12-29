@@ -15,6 +15,7 @@ import {
   TrendingUp,
   ShieldCheck,
 } from "lucide-react";
+import { forgotPasswordApi } from "../utils/api";
 
 const AUTH_HIGHLIGHTS = [
   {
@@ -94,7 +95,33 @@ export default function AuthModal({
   onSwitchToSignup,
 }) {
   const [resetSent, setResetSent] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetMsg, setResetMsg] = useState("");
+  const [resetErr, setResetErr] = useState("");
   const [socialNotice, setSocialNotice] = useState("");
+
+  const handleForgotPassword = async () => {
+    const email = String(formData?.email || "").trim();
+    setResetErr("");
+    setResetMsg("");
+    if (!email) {
+      setResetErr("Enter your email address above first, then click Forgot Password.");
+      return;
+    }
+    setResetBusy(true);
+    try {
+      const res = await forgotPasswordApi(email);
+      setResetSent(true);
+      setResetMsg(
+        res?.message ||
+          "If an account exists with that email, a password reset link has been sent."
+      );
+    } catch (err) {
+      setResetErr(err.message || "Unable to send password reset email.");
+    } finally {
+      setResetBusy(false);
+    }
+  };
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -323,16 +350,26 @@ export default function AuthModal({
                   {resetSent ? (
                     <span className="auth-reset-msg">
                       <CheckCircle2 size={14} />
-                      Contact support or create a new account to reset access.
+                      {resetMsg}
                     </span>
                   ) : (
                     <button
                       type="button"
                       className="auth-forgot-btn"
-                      onClick={() => setResetSent(true)}
+                      disabled={resetBusy || authLoading}
+                      onClick={handleForgotPassword}
                     >
-                      Forgot Password?
+                      {resetBusy ? "Sending reset link..." : "Forgot Password?"}
                     </button>
+                  )}
+                  {resetErr && (
+                    <span
+                      className="auth-reset-msg"
+                      style={{ color: "#fca5a5", marginTop: 4 }}
+                    >
+                      <AlertCircle size={14} />
+                      {resetErr}
+                    </span>
                   )}
                 </div>
               )}

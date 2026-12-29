@@ -539,3 +539,57 @@ export function getLeaderboardApi(category = "global") {
 export function getMyRankingApi() {
   return apiRequest("/leaderboard/me", { method: "GET", auth: true });
 }
+
+// ===== Personalized Learning Roadmap APIs =====
+export function getRoadmapApi() {
+  return apiRequest("/roadmap", { method: "GET", auth: true });
+}
+
+export function generateRoadmapApi(targetRole = "") {
+  return apiRequest("/roadmap/generate", {
+    method: "POST",
+    body: targetRole ? { targetRole } : {},
+    auth: true,
+  });
+}
+
+export function updateRoadmapTopicApi(topicId, payload) {
+  return apiRequest(`/roadmap/topics/${encodeURIComponent(topicId)}`, {
+    method: "PATCH",
+    body: payload,
+    auth: true,
+  });
+}
+
+// ===== Password Reset APIs =====
+export function forgotPasswordApi(email) {
+  return apiRequest("/auth/forgot-password", {
+    method: "POST",
+    body: { email },
+    auth: false,
+  });
+}
+
+export function resetPasswordApi({ token, password }) {
+  return apiRequest("/auth/reset-password", {
+    method: "POST",
+    body: { token, password },
+    auth: false,
+  });
+}
+
+// ===== Email Notification Settings APIs =====
+export function getNotificationPreferencesApi() {
+  return apiRequest("/notifications/preferences", {
+    method: "GET",
+    auth: true,
+  });
+}
+
+export function updateNotificationPreferencesApi(preferences) {
+  return apiRequest("/notifications/preferences", {
+    method: "PUT",
+    body: preferences,
+    auth: true,
+  });
+}

@@ -22,6 +22,7 @@ const NAV_LINKS = [
 export default function Navbar({
   user,
   onOpenPractice,
+  onOpenRoadmap,
   onOpenLeaderboard,
   onOpenDashboard,
   onOpenLogin,
@@ -69,6 +70,16 @@ export default function Navbar({
               onClick={onOpenPractice}
             >
               Practice
+            </button>
+          )}
+          {onOpenRoadmap && (
+            <button
+              type="button"
+              className="nav-link"
+              style={{ background: "none", border: "none", cursor: "pointer" }}
+              onClick={onOpenRoadmap}
+            >
+              Learning Roadmap
             </button>
           )}
           {onOpenLeaderboard && (
@@ -159,6 +170,19 @@ export default function Navbar({
                 }}
               >
                 Practice
+              </button>
+            )}
+            {onOpenRoadmap && (
+              <button
+                type="button"
+                className="mobile-nav-link"
+                style={{ background: "none", border: "none", textAlign: "left", cursor: "pointer" }}
+                onClick={() => {
+                  setMobileOpen(false);
+                  onOpenRoadmap();
+                }}
+              >
+                Learning Roadmap
               </button>
             )}
             {onOpenLeaderboard && (

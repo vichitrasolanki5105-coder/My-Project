@@ -10,6 +10,14 @@ const { getQuestionsForSetup } = require("../data/questionBank");
 const {
   generateInterviewFeedback,
 } = require("../services/aiService");
+const {
+  getAppBaseUrl,
+  dispatchEmailInBackground,
+} = require("../services/emailService");
+const {
+  buildInterviewCompletionEmail,
+  buildPerformanceReportEmail,
+} = require("../services/emailTemplates");
 
 // POST /api/interviews/setup - Configure session & return tailored questions
 router.post("/setup", protect, async (req, res) => {
@@ -296,6 +304,45 @@ router.post("/", protect, async (req, res) => {
 
       await interview.save();
 
+      const resultsUrl = `${getAppBaseUrl(req)}/dashboard`;
+      dispatchEmailInBackground({
+        user: req.user,
+        emailType: "interview_completion",
+        eventKey: `interview_completion:${interview._id}`,
+        preferenceKey: "interviewResultEmails",
+        to: req.user.email,
+        template: buildInterviewCompletionEmail({
+          name: req.user.name,
+          role: interview.role,
+          difficulty: interview.difficulty,
+          score: interview.score,
+          performance: interview.performance,
+          totalQuestions: interview.totalQuestions,
+          interviewMode: interview.interviewMode || "Interview",
+          resultsUrl,
+        }),
+      });
+      dispatchEmailInBackground({
+        user: req.user,
+        emailType: "performance_report",
+        eventKey: `performance_report:${interview._id}`,
+        preferenceKey: "performanceReportEmails",
+        to: req.user.email,
+        template: buildPerformanceReportEmail({
+          name: req.user.name,
+          role: interview.role,
+          overallScore: interview.score,
+          codingScore: normalizedMode === "coding" ? interview.score : undefined,
+          voiceWrittenScore:
+            normalizedMode === "voice" || normalizedMode === "text"
+              ? interview.score
+              : undefined,
+          strengths: aiResult.strengths || [],
+          suggestions: aiResult.suggestions || [],
+          resultsUrl,
+        }),
+      });
+
       return res.status(201).json({
         message: "Interview saved and AI feedback generated successfully",
         interview: {
@@ -319,6 +366,24 @@ router.post("/", protect, async (req, res) => {
       });
     } catch (aiError) {
       console.error("AI Feedback Error:", aiError.message);
+
+      dispatchEmailInBackground({
+        user: req.user,
+        emailType: "interview_completion",
+        eventKey: `interview_completion:${interview._id}`,
+        preferenceKey: "interviewResultEmails",
+        to: req.user.email,
+        template: buildInterviewCompletionEmail({
+          name: req.user.name,
+          role: interview.role,
+          difficulty: interview.difficulty,
+          score: interview.score,
+          performance: interview.performance,
+          totalQuestions: interview.totalQuestions,
+          interviewMode: interview.interviewMode || "Interview",
+          resultsUrl: `${getAppBaseUrl(req)}/dashboard`,
+        }),
+      });
 
       return res.status(201).json({
         message: "Interview saved successfully, but AI feedback could not be generated",

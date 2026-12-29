@@ -19,7 +19,10 @@ import {
   X,
   Eye,
   CheckCircle,
+  Compass,
+  Bell,
 } from "lucide-react";
+import NotificationSettings from "../components/NotificationSettings";
 
 import {
   getDashboardHistory,
@@ -28,6 +31,7 @@ import {
 import {
   uploadResumeApi,
   deleteResumeApi,
+  getRoadmapApi,
 } from "../utils/api";
 import "./Dashboard.css";
 
@@ -88,12 +92,19 @@ function buildChartGeometry(points, width, height, padX, padY) {
 export default function Dashboard({
   user,
   onStartInterview,
+  onOpenRoadmap,
   onBackHome,
   onLogout,
 }) {
   const [profile, setProfile] = useState(user || null);
   const [history, setHistory] = useState([]);
   const [serverStats, setServerStats] = useState(null);
+  const [roadmapState, setRoadmapState] = useState({
+    loading: true,
+    exists: false,
+    roadmap: null,
+    analysis: null,
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [deletingId, setDeletingId] = useState(null);
@@ -151,6 +162,26 @@ export default function Dashboard({
       })
       .finally(() => {
         if (active) setLoading(false);
+      });
+
+    getRoadmapApi()
+      .then((res) => {
+        if (!active) return;
+        setRoadmapState({
+          loading: false,
+          exists: Boolean(res?.exists && res?.roadmap),
+          roadmap: res?.roadmap || null,
+          analysis: res?.analysis || null,
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setRoadmapState({
+          loading: false,
+          exists: false,
+          roadmap: null,
+          analysis: null,
+        });
       });
 
     // Reset file input whenever Dashboard opens; never auto-load/reuse prior MongoDB PDF
@@ -450,6 +481,18 @@ export default function Dashboard({
                   <span>New Mock Interview</span>
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    const el = document.getElementById("notification-settings");
+                    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }}
+                >
+                  <Bell size={15} />
+                  <span>Notification Settings</span>
+                </button>
+
                 {onBackHome && (
                   <button
                     type="button"
@@ -568,6 +611,89 @@ export default function Dashboard({
               <span className="kpi-label">Hours Practiced</span>
             </div>
           </article>
+        </section>
+
+        {/* Continue Your Learning Roadmap Card */}
+        <section
+          className="dash-roadmap-card"
+          aria-label="Continue Your Learning Roadmap"
+        >
+          <div className="dash-roadmap-left">
+            <div className="dash-roadmap-icon" aria-hidden="true">
+              <Compass size={22} />
+            </div>
+
+            <div className="dash-roadmap-body">
+              <div className="dash-roadmap-head">
+                <h2>Continue Your Learning Roadmap</h2>
+                {!roadmapState.loading && roadmapState.exists && (
+                  <span className="dash-roadmap-pct">
+                    {roadmapState.roadmap?.overallProgressPct ?? 0}%
+                  </span>
+                )}
+              </div>
+
+              {roadmapState.loading ? (
+                <p className="dash-roadmap-desc">
+                  Loading your personalized learning progress...
+                </p>
+              ) : roadmapState.exists ? (
+                <>
+                  <p className="dash-roadmap-desc">
+                    Continue learning and improve your weak topics with AI-powered recommendations.
+                  </p>
+
+                  <div className="dash-roadmap-track" role="progressbar" aria-valuenow={roadmapState.roadmap?.overallProgressPct ?? 0} aria-valuemin={0} aria-valuemax={100}>
+                    <div
+                      className="dash-roadmap-fill"
+                      style={{
+                        width: `${roadmapState.roadmap?.overallProgressPct ?? 0}%`,
+                      }}
+                    />
+                  </div>
+
+                  <div className="dash-roadmap-meta">
+                    <span>
+                      Recommended Topic:{" "}
+                      <strong>
+                        {roadmapState.roadmap?.analysis?.nextTopic ||
+                          roadmapState.roadmap?.topics?.find((t) => t.status !== "completed")?.name ||
+                          "Review Completed Topics"}
+                      </strong>
+                    </span>
+                    <span>•</span>
+                    <span>
+                      Completed Topics:{" "}
+                      <strong>
+                        {roadmapState.roadmap?.completedCount ?? 0}
+                        {Array.isArray(roadmapState.roadmap?.topics)
+                          ? ` / ${roadmapState.roadmap.topics.length}`
+                          : ""}
+                      </strong>
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <p className="dash-roadmap-desc">
+                  Your personalized learning roadmap is waiting.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="dash-roadmap-btn"
+            disabled={roadmapState.loading || !onOpenRoadmap}
+            onClick={onOpenRoadmap}
+          >
+            <span>
+              {roadmapState.exists
+                ? "Continue Learning"
+                : "Generate My Roadmap"}
+            </span>
+            <ArrowRight size={16} />
+          </button>
         </section>
 
         {/* Middle Analytics Row */}
@@ -972,6 +1098,8 @@ export default function Dashboard({
             </div>
           )}
         </section>
+
+        <NotificationSettings onAuthExpired={onLogout} />
       </main>
 
       {/* Interview Details Modal */}

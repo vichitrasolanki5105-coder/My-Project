@@ -21,6 +21,8 @@ const codingRoutes = require("./routes/codingRoutes");
 const assessmentRoutes = require("./routes/assessmentRoutes");
 const practiceRoutes = require("./routes/practiceRoutes");
 const leaderboardRoutes = require("./routes/leaderboardRoutes");
+const roadmapRoutes = require("./routes/roadmapRoutes");
+const notificationRoutes = require("./routes/notificationRoutes");
 
 const isServerlessRuntime = Boolean(
   process.env.VERCEL || process.env.VERCEL_ENV || process.env.NOW_REGION
@@ -139,6 +141,8 @@ app.use("/api/coding", codingRoutes);
 app.use("/api/assessment", assessmentRoutes);
 app.use("/api/practice", practiceRoutes);
 app.use("/api/leaderboard", leaderboardRoutes);
+app.use("/api/roadmap", roadmapRoutes);
+app.use("/api/notifications", notificationRoutes);
 
 // Health Check & Readiness APIs
 app.get("/", (req, res) => {

@@ -21,6 +21,35 @@ const userSchema = new mongoose.Schema(
             type: String,
             required: true,
             minlength: 6
+        },
+
+        notificationPreferences: {
+            emailNotifications: {
+                type: Boolean,
+                default: true
+            },
+            interviewResultEmails: {
+                type: Boolean,
+                default: true
+            },
+            learningRoadmapEmails: {
+                type: Boolean,
+                default: true
+            },
+            performanceReportEmails: {
+                type: Boolean,
+                default: true
+            }
+        },
+
+        passwordResetTokenHash: {
+            type: String,
+            default: null
+        },
+
+        passwordResetExpiresAt: {
+            type: Date,
+            default: null
         }
     },
     {
