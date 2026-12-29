@@ -527,3 +527,15 @@ export function getPracticeSessionApi(sessionId) {
 export function getPracticeProgressApi() {
   return apiRequest("/practice/progress", { method: "GET", auth: true });
 }
+
+// ===== Leaderboard APIs =====
+export function getLeaderboardApi(category = "global") {
+  return apiRequest(
+    `/leaderboard?category=${encodeURIComponent(category)}`,
+    { method: "GET", auth: true }
+  );
+}
+
+export function getMyRankingApi() {
+  return apiRequest("/leaderboard/me", { method: "GET", auth: true });
+}

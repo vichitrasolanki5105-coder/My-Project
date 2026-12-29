@@ -82,6 +82,7 @@ export default function PracticeMode({
   user,
   onBackHome,
   onOpenMockInterview,
+  onOpenLeaderboard,
   onOpenDashboard,
   onAuthExpired,
 }) {
@@ -446,7 +447,7 @@ export default function PracticeMode({
               Practice
             </button>
             <button type="button" onClick={onOpenMockInterview}>Mock Interview</button>
-            <button type="button" onClick={openProgress}>Leaderboard</button>
+            <button type="button" onClick={onOpenLeaderboard || openProgress}>Leaderboard</button>
             <button type="button" onClick={onOpenDashboard}>Dashboard</button>
           </nav>
 

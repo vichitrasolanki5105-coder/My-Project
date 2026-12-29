@@ -10,6 +10,7 @@ import Dashboard from "./pages/Dashboard";
 import InterviewSetup from "./pages/InterviewSetup";
 import InterviewPage from "./pages/InterviewPage";
 import PracticeMode from "./pages/PracticeMode";
+import Leaderboard from "./pages/Leaderboard";
 import AssessmentFlow from "./components/AssessmentFlow";
 import Navbar from "./components/Navbar";
 import HeroCarousel from "./components/HeroCarousel";
@@ -32,7 +33,7 @@ import {
   exitCodingSessionApi,
 } from "./utils/api";
 
-const PROTECTED_PATHS = ["/dashboard", "/setup", "/interview", "/practice"];
+const PROTECTED_PATHS = ["/dashboard", "/setup", "/interview", "/practice", "/leaderboard"];
 
 function isProtectedPath(pathname) {
   return PROTECTED_PATHS.includes(String(pathname || "").toLowerCase());
@@ -88,6 +89,7 @@ function App() {
   const [showSetup, setShowSetup] = useState(false);
   const [showInterview, setShowInterview] = useState(false);
   const [showPractice, setShowPractice] = useState(false);
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
 
   const [interviewDetails, setInterviewDetails] = useState(null);
 
@@ -501,12 +503,29 @@ function App() {
     setShowDashboard(false);
     setShowSetup(false);
     setShowInterview(false);
+    setShowLeaderboard(false);
     setShowPractice(true);
+  };
+
+  const handleOpenLeaderboard = () => {
+    if (!user || !getAuthToken()) {
+      openLogin("Please sign in to view the Leaderboard.");
+      return;
+    }
+    if (typeof window !== "undefined" && window.location.pathname !== "/leaderboard") {
+      window.history.pushState(null, "", "/leaderboard");
+    }
+    setShowDashboard(false);
+    setShowSetup(false);
+    setShowInterview(false);
+    setShowPractice(false);
+    setShowLeaderboard(true);
   };
 
   // BACK TO DASHBOARD
   const handleBackToDashboard = () => {
     setShowPractice(false);
+    setShowLeaderboard(false);
     navigateToDashboard();
   };
 
@@ -553,6 +572,28 @@ function App() {
     );
   }
 
+  // LEADERBOARD PAGE (PROTECTED)
+  if (showLeaderboard) {
+    return (
+      <ProtectedRoute user={user} onUnauthorized={handleUnauthorizedRedirect}>
+        <Leaderboard
+          user={user}
+          onBackHome={() => {
+            setShowLeaderboard(false);
+            navigateToHome();
+          }}
+          onOpenPractice={handleOpenPractice}
+          onStartInterview={() => {
+            setShowLeaderboard(false);
+            handleStartSetup();
+          }}
+          onOpenDashboard={handleBackToDashboard}
+          onAuthExpired={handleUnauthorizedRedirect}
+        />
+      </ProtectedRoute>
+    );
+  }
+
   // PRACTICE MODE PAGE (PROTECTED)
   if (showPractice) {
     return (
@@ -567,6 +608,7 @@ function App() {
             setShowPractice(false);
             handleStartSetup();
           }}
+          onOpenLeaderboard={handleOpenLeaderboard}
           onOpenDashboard={handleBackToDashboard}
           onAuthExpired={handleUnauthorizedRedirect}
         />
@@ -594,6 +636,7 @@ function App() {
       <Navbar
         user={user}
         onOpenPractice={handleOpenPractice}
+        onOpenLeaderboard={handleOpenLeaderboard}
         onOpenDashboard={handleOpenDashboard}
         onOpenLogin={() => openLogin("")}
         onOpenSignup={openSignup}
