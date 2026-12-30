@@ -3,6 +3,7 @@ const express = require("express");
 const router = express.Router();
 
 const { protect } = require("../middleware/authMiddleware");
+const ManagedQuestion = require("../models/ManagedQuestion");
 const {
   PracticeSession,
   PracticeSubmission,
@@ -243,7 +244,44 @@ router.post("/mcq/start", protect, async (req, res) => {
     let generatedWithAI = false;
     let questions = [];
 
-    if (hasValidGeminiKey() && allowAiGeneration(req.user._id)) {
+    // Prepend active admin-managed MCQs matching topic & difficulty (edits never affect past sessions)
+    try {
+      const escapedTopic = String(topicName || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const mqFilter = {
+        questionType: "mcq",
+        isActive: true,
+        category: new RegExp(`^${escapedTopic}$`, "i"),
+      };
+      if (difficulty && difficulty !== "Mixed") {
+        mqFilter.difficulty = difficulty;
+      }
+      const adminMcqs = await ManagedQuestion.find(mqFilter)
+        .sort({ updatedAt: -1 })
+        .limit(questionCount)
+        .lean();
+
+      for (const mq of adminMcqs) {
+        if (questions.length >= questionCount) break;
+        if (!Array.isArray(mq.options) || mq.options.length < 2) continue;
+        questions.push({
+          index: questions.length,
+          questionId: `admin-mcq-${mq._id}`,
+          question: mq.question,
+          topic: mq.category,
+          difficulty: mq.difficulty || "Medium",
+          options: mq.options.slice(0, 4),
+          correctIndex:
+            Number.isInteger(mq.correctIndex) && mq.correctIndex >= 0 && mq.correctIndex <= 3
+              ? mq.correctIndex
+              : 0,
+          explanation: mq.explanation || "",
+        });
+      }
+    } catch (mqErr) {
+      console.warn("[Practice MCQ] Could not load admin MCQs:", mqErr?.message);
+    }
+
+    if (questions.length < questionCount && hasValidGeminiKey() && allowAiGeneration(req.user._id)) {
       try {
         const aiList = await generatePersonalizedMcqQuestions({
           role: `${topicName} Technical Interview`,
@@ -255,19 +293,25 @@ router.post("/mcq/start", protect, async (req, res) => {
           resumeSkills: [topicName],
         });
         if (Array.isArray(aiList) && aiList.length > 0) {
-          questions = aiList.map((q, idx) => ({
-            index: idx,
-            questionId: q.questionId || `ai-mcq-${crypto.randomUUID()}`,
-            question: q.question,
-            topic: q.topic || topicName,
-            difficulty: q.difficulty || (difficulty === "Mixed" ? "Medium" : difficulty),
-            options: Array.isArray(q.options) ? q.options.slice(0, 4) : [],
-            correctIndex:
-              Number.isInteger(q.correctIndex) && q.correctIndex >= 0 && q.correctIndex <= 3
-                ? q.correctIndex
-                : 0,
-            explanation: q.explanation || "",
-          }));
+          const existingText = new Set(questions.map((q) => q.question));
+          for (const q of aiList) {
+            if (questions.length >= questionCount) break;
+            if (!q?.question || existingText.has(q.question)) continue;
+            existingText.add(q.question);
+            questions.push({
+              index: questions.length,
+              questionId: q.questionId || `ai-mcq-${crypto.randomUUID()}`,
+              question: q.question,
+              topic: q.topic || topicName,
+              difficulty: q.difficulty || (difficulty === "Mixed" ? "Medium" : difficulty),
+              options: Array.isArray(q.options) ? q.options.slice(0, 4) : [],
+              correctIndex:
+                Number.isInteger(q.correctIndex) && q.correctIndex >= 0 && q.correctIndex <= 3
+                  ? q.correctIndex
+                  : 0,
+              explanation: q.explanation || "",
+            });
+          }
           generatedWithAI = true;
         }
       } catch (aiErr) {

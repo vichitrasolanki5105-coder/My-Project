@@ -12,6 +12,7 @@ import InterviewPage from "./pages/InterviewPage";
 import PracticeMode from "./pages/PracticeMode";
 import Leaderboard from "./pages/Leaderboard";
 import LearningRoadmap from "./pages/LearningRoadmap";
+import AdminPanel from "./pages/AdminPanel";
 import AssessmentFlow from "./components/AssessmentFlow";
 import Navbar from "./components/Navbar";
 import HeroCarousel from "./components/HeroCarousel";
@@ -35,7 +36,7 @@ import {
   exitCodingSessionApi,
 } from "./utils/api";
 
-const PROTECTED_PATHS = ["/dashboard", "/setup", "/interview", "/practice", "/leaderboard", "/roadmap"];
+const PROTECTED_PATHS = ["/dashboard", "/setup", "/interview", "/practice", "/leaderboard", "/roadmap", "/admin"];
 
 function isProtectedPath(pathname) {
   return PROTECTED_PATHS.includes(String(pathname || "").toLowerCase());
@@ -94,6 +95,17 @@ function App() {
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showRoadmap, setShowRoadmap] = useState(false);
   const [roadmapAutoContinue, setRoadmapAutoContinue] = useState(false);
+  const [showAdmin, setShowAdmin] = useState(() => {
+    try {
+      if (!getAuthToken()) return false;
+      const stored = getStoredUser();
+      const path =
+        typeof window !== "undefined" ? window.location.pathname.toLowerCase() : "";
+      return path === "/admin" && stored?.role === "admin" && stored?.isAdmin === true;
+    } catch {
+      return false;
+    }
+  });
   const [resetToken, setResetToken] = useState(() => {
     try {
       if (typeof window === "undefined") return "";
@@ -115,6 +127,10 @@ function App() {
     setShowInterview(false);
     setShowSetup(false);
     setShowDashboard(false);
+    setShowPractice(false);
+    setShowLeaderboard(false);
+    setShowRoadmap(false);
+    setShowAdmin(false);
     setInterviewDetails(null);
 
     if (
@@ -552,11 +568,34 @@ function App() {
     setShowRoadmap(true);
   };
 
+  const handleOpenAdmin = () => {
+    if (!user || !getAuthToken()) {
+      openLogin("Please sign in with an admin account.");
+      return;
+    }
+    if (user.role !== "admin" || user.isAdmin !== true) {
+      setAuthError("Admin privileges are required to access the Admin Panel.");
+      handleBackToDashboard();
+      return;
+    }
+    if (typeof window !== "undefined" && window.location.pathname !== "/admin") {
+      window.history.pushState(null, "", "/admin");
+    }
+    setShowDashboard(false);
+    setShowSetup(false);
+    setShowInterview(false);
+    setShowPractice(false);
+    setShowLeaderboard(false);
+    setShowRoadmap(false);
+    setShowAdmin(true);
+  };
+
   // BACK TO DASHBOARD
   const handleBackToDashboard = () => {
     setShowPractice(false);
     setShowLeaderboard(false);
     setShowRoadmap(false);
+    setShowAdmin(false);
     navigateToDashboard();
   };
 
@@ -598,6 +637,36 @@ function App() {
           onBack={handleBackToDashboard}
           onStart={handleStartInterview}
           onAuthExpired={handleUnauthorizedRedirect}
+        />
+      </ProtectedRoute>
+    );
+  }
+
+  // ADMIN PANEL PAGE (STRICTLY ADMIN-ONLY)
+  if (showAdmin) {
+    if (!user || user.role !== "admin" || user.isAdmin !== true) {
+      return (
+        <ProtectedRoute user={user} onUnauthorized={handleUnauthorizedRedirect}>
+          <Dashboard
+            user={user}
+            onBackHome={navigateToHome}
+            onLogout={handleLogout}
+            onStartInterview={handleStartSetup}
+            onOpenRoadmap={handleOpenRoadmap}
+          />
+        </ProtectedRoute>
+      );
+    }
+    return (
+      <ProtectedRoute user={user} onUnauthorized={handleUnauthorizedRedirect}>
+        <AdminPanel
+          user={user}
+          onBackHome={() => {
+            setShowAdmin(false);
+            navigateToHome();
+          }}
+          onOpenDashboard={handleBackToDashboard}
+          onLogout={handleLogout}
         />
       </ProtectedRoute>
     );
@@ -697,9 +766,11 @@ function App() {
     <div className="website">
       <Navbar
         user={user}
+        authChecking={authChecking}
         onOpenPractice={handleOpenPractice}
         onOpenRoadmap={handleOpenRoadmap}
         onOpenLeaderboard={handleOpenLeaderboard}
+        onOpenAdmin={handleOpenAdmin}
         onOpenDashboard={handleOpenDashboard}
         onOpenLogin={() => openLogin("")}
         onOpenSignup={openSignup}

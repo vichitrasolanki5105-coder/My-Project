@@ -608,3 +608,147 @@ export function updateNotificationPreferencesApi(preferences) {
     auth: true,
   });
 }
+
+// ===== Feedback API =====
+export function submitFeedbackApi(payload) {
+  return apiRequest("/feedback", {
+    method: "POST",
+    body: payload,
+    auth: true,
+  });
+}
+
+// ===== Admin Panel APIs (require admin role server-side) =====
+export function getAdminOverviewApi() {
+  return apiRequest("/admin/overview", { method: "GET", auth: true });
+}
+
+export function getAdminUsersApi({ page = 1, limit = 10, search = "" } = {}) {
+  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+  if (search) params.set("search", search);
+  return apiRequest(`/admin/users?${params.toString()}`, { method: "GET", auth: true });
+}
+
+export function getAdminUserDetailApi(userId) {
+  return apiRequest(`/admin/users/${encodeURIComponent(userId)}`, {
+    method: "GET",
+    auth: true,
+  });
+}
+
+export function setAdminUserStatusApi(userId, isActive) {
+  return apiRequest(`/admin/users/${encodeURIComponent(userId)}/status`, {
+    method: "PATCH",
+    body: { isActive },
+    auth: true,
+  });
+}
+
+export function deleteAdminUserApi(userId) {
+  return apiRequest(`/admin/users/${encodeURIComponent(userId)}`, {
+    method: "DELETE",
+    auth: true,
+  });
+}
+
+export function getAdminQuestionsApi({
+  page = 1,
+  limit = 12,
+  questionType = "",
+  category = "",
+  difficulty = "",
+  search = "",
+} = {}) {
+  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+  if (questionType) params.set("questionType", questionType);
+  if (category) params.set("category", category);
+  if (difficulty) params.set("difficulty", difficulty);
+  if (search) params.set("search", search);
+  return apiRequest(`/admin/questions?${params.toString()}`, {
+    method: "GET",
+    auth: true,
+  });
+}
+
+export function createAdminQuestionApi(payload) {
+  return apiRequest("/admin/questions", {
+    method: "POST",
+    body: payload,
+    auth: true,
+  });
+}
+
+export function updateAdminQuestionApi(id, payload) {
+  return apiRequest(`/admin/questions/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: payload,
+    auth: true,
+  });
+}
+
+export function deleteAdminQuestionApi(id) {
+  return apiRequest(`/admin/questions/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    auth: true,
+  });
+}
+
+export function getAdminInterviewsApi({
+  page = 1,
+  limit = 12,
+  mode = "",
+  fromDate = "",
+  toDate = "",
+  search = "",
+} = {}) {
+  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+  if (mode) params.set("mode", mode);
+  if (fromDate) params.set("fromDate", fromDate);
+  if (toDate) params.set("toDate", toDate);
+  if (search) params.set("search", search);
+  return apiRequest(`/admin/interviews?${params.toString()}`, {
+    method: "GET",
+    auth: true,
+  });
+}
+
+export function getAdminInterviewDetailApi(id) {
+  return apiRequest(`/admin/interviews/${encodeURIComponent(id)}`, {
+    method: "GET",
+    auth: true,
+  });
+}
+
+export function getAdminRoadmapsApi() {
+  return apiRequest("/admin/roadmaps", { method: "GET", auth: true });
+}
+
+export function getAdminFeedbackApi({
+  page = 1,
+  limit = 12,
+  status = "",
+  search = "",
+} = {}) {
+  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+  if (status) params.set("status", status);
+  if (search) params.set("search", search);
+  return apiRequest(`/admin/feedback?${params.toString()}`, {
+    method: "GET",
+    auth: true,
+  });
+}
+
+export function reviewAdminFeedbackApi(id) {
+  return apiRequest(`/admin/feedback/${encodeURIComponent(id)}/review`, {
+    method: "PATCH",
+    auth: true,
+  });
+}
+
+export function getAdminAuditLogsApi({ page = 1, limit = 20 } = {}) {
+  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+  return apiRequest(`/admin/audit-logs?${params.toString()}`, {
+    method: "GET",
+    auth: true,
+  });
+}

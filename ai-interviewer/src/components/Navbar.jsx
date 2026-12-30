@@ -5,6 +5,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  ShieldCheck,
   X,
 } from "lucide-react";
 
@@ -21,9 +22,11 @@ const NAV_LINKS = [
  */
 export default function Navbar({
   user,
+  authChecking = false,
   onOpenPractice,
   onOpenRoadmap,
   onOpenLeaderboard,
+  onOpenAdmin,
   onOpenDashboard,
   onOpenLogin,
   onOpenSignup,
@@ -103,6 +106,25 @@ export default function Navbar({
             <LayoutDashboard size={16} />
             <span>Dashboard</span>
           </button>
+
+          {!authChecking &&
+            user?.role === "admin" &&
+            user?.isAdmin === true &&
+            onOpenAdmin && (
+              <button
+                type="button"
+                className="nav-dashboard-btn"
+                style={{
+                  borderColor: "rgba(167, 139, 250, 0.55)",
+                  background: "rgba(124, 58, 237, 0.2)",
+                  color: "#f3e8ff",
+                }}
+                onClick={onOpenAdmin}
+              >
+                <ShieldCheck size={16} />
+                <span>Admin Panel</span>
+              </button>
+            )}
 
           {user ? (
             <button
@@ -212,6 +234,28 @@ export default function Navbar({
               <LayoutDashboard size={16} />
               <span>Dashboard</span>
             </button>
+
+            {!authChecking &&
+              user?.role === "admin" &&
+              user?.isAdmin === true &&
+              onOpenAdmin && (
+                <button
+                  type="button"
+                  className="nav-dashboard-btn mobile-full-btn"
+                  style={{
+                    borderColor: "rgba(167, 139, 250, 0.55)",
+                    background: "rgba(124, 58, 237, 0.2)",
+                    color: "#f3e8ff",
+                  }}
+                  onClick={() => {
+                    setMobileOpen(false);
+                    onOpenAdmin();
+                  }}
+                >
+                  <ShieldCheck size={16} />
+                  <span>Admin Panel</span>
+                </button>
+              )}
 
             {user ? (
               <button

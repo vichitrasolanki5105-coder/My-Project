@@ -3,7 +3,7 @@ const express = require("express");
 const router = express.Router();
 const jwt = require("jsonwebtoken");
 const User = require("../models/user");
-const { protect } = require("../middleware/authMiddleware");
+const { protect, isAuthorizedAdmin } = require("../middleware/authMiddleware");
 const {
   getAppBaseUrl,
   isValidEmailAddress,
@@ -23,10 +23,14 @@ const isValidEmail = (email) => isValidEmailAddress(email);
 
 function serializeUser(user) {
   const prefs = user?.notificationPreferences || {};
+  const authorizedAdmin = isAuthorizedAdmin(user);
   return {
     id: user._id,
     name: user.name,
     email: user.email,
+    role: authorizedAdmin ? "admin" : "user",
+    isAdmin: authorizedAdmin,
+    isActive: user.isActive !== false,
     notificationPreferences: {
       emailNotifications: prefs.emailNotifications !== false,
       interviewResultEmails: prefs.interviewResultEmails !== false,
@@ -72,6 +76,8 @@ router.post("/signup", async (req, res) => {
       name,
       email,
       password,
+      role: "user", // Strictly prevent self-assigned admin role via signup
+      isActive: true,
     });
 
     // Send Welcome Email asynchronously (non-blocking, deduplicated per user)
@@ -113,6 +119,12 @@ router.post("/login", async (req, res) => {
     if (!user || !(await user.comparePassword(password))) {
       return res.status(401).json({
         message: "Invalid email or password",
+      });
+    }
+
+    if (user.isActive === false) {
+      return res.status(403).json({
+        message: "Your account has been deactivated. Please contact an administrator.",
       });
     }
 
