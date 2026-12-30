@@ -685,7 +685,7 @@ export default function Dashboard({
             type="button"
             className="dash-roadmap-btn"
             disabled={roadmapState.loading || !onOpenRoadmap}
-            onClick={onOpenRoadmap}
+            onClick={() => onOpenRoadmap(Boolean(roadmapState.exists))}
           >
             <span>
               {roadmapState.exists

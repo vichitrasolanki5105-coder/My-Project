@@ -935,6 +935,127 @@ Generate 6 to 9 ordered topics spanning Beginner, Intermediate, and Advanced lev
   return result;
 }
 
+// Generate complete structured study lesson for a single roadmap topic using Gemini AI
+async function generateTopicLessonContent({
+  topicName,
+  level = "Beginner",
+  targetRole = "Full Stack Developer",
+}) {
+  const safeTopic = sanitizeUntrustedText(topicName, 120);
+  const safeLevel = sanitizeUntrustedText(level, 40);
+  const safeRole = sanitizeUntrustedText(targetRole, 120);
+
+  const prompt = `
+You are an expert computer science educator creating a beginner-friendly, thorough, interview-focused study lesson.
+
+Topic: ${safeTopic}
+Difficulty Level: ${safeLevel}
+Target Job Role: ${safeRole}
+
+Return ONLY valid JSON with this exact structure (no markdown fences, no commentary):
+{
+  "introduction": "Clear 2-4 sentence introduction explaining what ${safeTopic} is and why it matters for ${safeRole} interviews.",
+  "sections": [
+    {
+      "heading": "Section Title",
+      "definition": "Concise beginner-friendly definition.",
+      "explanation": "Detailed step-by-step explanation written clearly for a learner.",
+      "example": "Concrete real-world or code example demonstrating this concept.",
+      "keyPoints": ["Important point 1", "Important point 2", "Important point 3"]
+    }
+  ],
+  "formulasOrSyntax": [
+    {
+      "label": "Syntax / Complexity / Formula Name",
+      "code": "Short readable code snippet, syntax pattern, or formula",
+      "note": "When and why to use it"
+    }
+  ],
+  "practicalApplications": ["Real-world application 1", "Real-world application 2", "Real-world application 3"],
+  "keyTakeaways": ["Takeaway 1", "Takeaway 2", "Takeaway 3", "Takeaway 4"],
+  "mcqs": [
+    {
+      "question": "Interview-relevant MCQ question",
+      "options": ["Option A", "Option B", "Option C", "Option D"],
+      "correctIndex": 0,
+      "explanation": "Why this option is correct and why the others are not."
+    }
+  ],
+  "practiceExercise": {
+    "title": "Short Exercise Title",
+    "prompt": "Hands-on exercise the learner can solve right now to reinforce ${safeTopic}.",
+    "hint": "Helpful hint without giving away the entire solution.",
+    "sampleSolution": "Concise model solution or approach."
+  }
+}
+
+Requirements:
+- Provide 3 to 4 rich concept sections building from beginner basics to practical interview depth.
+- Provide 2 to 3 formulas or syntax snippets relevant to the topic.
+- Provide EXACTLY 5 MCQs with 4 options each and accurate correctIndex (0-3) and explanations.
+- Every field must contain genuine, technically accurate educational content.
+`;
+
+  const result = await generateAIResponse(prompt);
+  if (
+    !result ||
+    !result.introduction ||
+    !Array.isArray(result.sections) ||
+    result.sections.length === 0
+  ) {
+    throw new Error("AI returned an incomplete lesson structure.");
+  }
+
+  return {
+    introduction: String(result.introduction).trim(),
+    sections: result.sections.slice(0, 5).map((s) => ({
+      heading: String(s?.heading || "Concept").trim(),
+      definition: String(s?.definition || "").trim(),
+      explanation: String(s?.explanation || "").trim(),
+      example: String(s?.example || "").trim(),
+      keyPoints: Array.isArray(s?.keyPoints)
+        ? s.keyPoints.map((k) => String(k).trim()).filter(Boolean).slice(0, 6)
+        : [],
+    })),
+    formulasOrSyntax: Array.isArray(result.formulasOrSyntax)
+      ? result.formulasOrSyntax.slice(0, 4).map((f) => ({
+          label: String(f?.label || "").trim(),
+          code: String(f?.code || "").trim(),
+          note: String(f?.note || "").trim(),
+        }))
+      : [],
+    practicalApplications: Array.isArray(result.practicalApplications)
+      ? result.practicalApplications.map((p) => String(p).trim()).filter(Boolean).slice(0, 6)
+      : [],
+    keyTakeaways: Array.isArray(result.keyTakeaways)
+      ? result.keyTakeaways.map((k) => String(k).trim()).filter(Boolean).slice(0, 6)
+      : [],
+    mcqs: Array.isArray(result.mcqs)
+      ? result.mcqs.slice(0, 5).map((q) => {
+          const opts = Array.isArray(q?.options)
+            ? q.options.map((o) => String(o).trim()).slice(0, 4)
+            : [];
+          const idx = Number(q?.correctIndex);
+          return {
+            question: String(q?.question || "").trim(),
+            options: opts,
+            correctIndex:
+              Number.isInteger(idx) && idx >= 0 && idx < opts.length ? idx : 0,
+            explanation: String(q?.explanation || "").trim(),
+          };
+        }).filter((q) => q.question && q.options.length >= 2)
+      : [],
+    practiceExercise: {
+      title: String(result?.practiceExercise?.title || `${safeTopic} Practice`).trim(),
+      prompt: String(result?.practiceExercise?.prompt || "").trim(),
+      hint: String(result?.practiceExercise?.hint || "").trim(),
+      sampleSolution: String(result?.practiceExercise?.sampleSolution || "").trim(),
+    },
+    generatedWithAI: true,
+    generatedAt: new Date(),
+  };
+}
+
 module.exports = {
   generateInterviewFeedback,
   generateResumeQuestions,
@@ -944,6 +1065,7 @@ module.exports = {
   evaluateSingleWrittenVoiceAnswer,
   generateAssessmentFinalSummary,
   generateLearningRoadmapPlan,
+  generateTopicLessonContent,
   hasValidGeminiKey,
   buildGeminiHttpError,
 };

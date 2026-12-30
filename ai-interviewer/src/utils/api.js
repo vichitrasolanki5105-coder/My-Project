@@ -561,6 +561,21 @@ export function updateRoadmapTopicApi(topicId, payload) {
   });
 }
 
+export function continueRoadmapLessonApi() {
+  return apiRequest("/roadmap/continue", {
+    method: "GET",
+    auth: true,
+  });
+}
+
+export function getRoadmapLessonApi(topicId, refresh = false) {
+  const qs = refresh ? "?refresh=true" : "";
+  return apiRequest(`/roadmap/topics/${encodeURIComponent(topicId)}/lesson${qs}`, {
+    method: "GET",
+    auth: true,
+  });
+}
+
 // ===== Password Reset APIs =====
 export function forgotPasswordApi(email) {
   return apiRequest("/auth/forgot-password", {

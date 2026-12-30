@@ -93,6 +93,7 @@ function App() {
   const [showPractice, setShowPractice] = useState(false);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showRoadmap, setShowRoadmap] = useState(false);
+  const [roadmapAutoContinue, setRoadmapAutoContinue] = useState(false);
   const [resetToken, setResetToken] = useState(() => {
     try {
       if (typeof window === "undefined") return "";
@@ -533,11 +534,13 @@ function App() {
     setShowLeaderboard(true);
   };
 
-  const handleOpenRoadmap = () => {
+  const handleOpenRoadmap = (autoContinue = false) => {
     if (!user || !getAuthToken()) {
       openLogin("Please sign in to access your Learning Roadmap.");
       return;
     }
+    const shouldContinue = autoContinue === true;
+    setRoadmapAutoContinue(shouldContinue);
     if (typeof window !== "undefined" && window.location.pathname !== "/roadmap") {
       window.history.pushState(null, "", "/roadmap");
     }
@@ -605,8 +608,10 @@ function App() {
     return (
       <ProtectedRoute user={user} onUnauthorized={handleUnauthorizedRedirect}>
         <LearningRoadmap
+          autoContinue={roadmapAutoContinue}
           onBackHome={() => {
             setShowRoadmap(false);
+            setRoadmapAutoContinue(false);
             navigateToHome();
           }}
           onOpenPractice={() => {

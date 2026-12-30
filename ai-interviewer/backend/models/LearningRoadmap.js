@@ -1,5 +1,55 @@
 const mongoose = require("mongoose");
 
+const lessonSectionSchema = new mongoose.Schema(
+  {
+    heading: { type: String, required: true, trim: true },
+    definition: { type: String, default: "" },
+    explanation: { type: String, default: "" },
+    example: { type: String, default: "" },
+    keyPoints: [{ type: String }],
+  },
+  { _id: false }
+);
+
+const lessonFormulaSchema = new mongoose.Schema(
+  {
+    label: { type: String, default: "" },
+    code: { type: String, default: "" },
+    note: { type: String, default: "" },
+  },
+  { _id: false }
+);
+
+const lessonMcqSchema = new mongoose.Schema(
+  {
+    question: { type: String, required: true },
+    options: [{ type: String }],
+    correctIndex: { type: Number, default: 0 },
+    explanation: { type: String, default: "" },
+  },
+  { _id: false }
+);
+
+const lessonContentSchema = new mongoose.Schema(
+  {
+    introduction: { type: String, default: "" },
+    sections: { type: [lessonSectionSchema], default: [] },
+    formulasOrSyntax: { type: [lessonFormulaSchema], default: [] },
+    practicalApplications: [{ type: String }],
+    keyTakeaways: [{ type: String }],
+    mcqs: { type: [lessonMcqSchema], default: [] },
+    practiceExercise: {
+      title: { type: String, default: "" },
+      prompt: { type: String, default: "" },
+      hint: { type: String, default: "" },
+      sampleSolution: { type: String, default: "" },
+    },
+    generatedWithAI: { type: Boolean, default: false },
+    generatedAt: { type: Date, default: null },
+  },
+  { _id: false }
+);
+
 const roadmapTopicSchema = new mongoose.Schema(
   {
     topicId: { type: String, required: true },
@@ -23,6 +73,7 @@ const roadmapTopicSchema = new mongoose.Schema(
     revisionSuggestions: [{ type: String }],
     sourceAccuracyPct: { type: Number, default: null },
     completedAt: { type: Date, default: null },
+    lessonContent: { type: lessonContentSchema, default: null },
   },
   { _id: false }
 );
@@ -38,6 +89,7 @@ const learningRoadmapSchema = new mongoose.Schema(
     },
     targetRole: { type: String, default: "Full Stack Developer" },
     generatedWithAI: { type: Boolean, default: false },
+    lastOpenedTopicId: { type: String, default: "" },
     analysis: {
       hasHistory: { type: Boolean, default: false },
       totalInterviewsAnalyzed: { type: Number, default: 0 },

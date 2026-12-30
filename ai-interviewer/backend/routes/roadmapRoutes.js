@@ -11,7 +11,9 @@ const { protect } = require("../middleware/authMiddleware");
 const {
   hasValidGeminiKey,
   generateLearningRoadmapPlan,
+  generateTopicLessonContent,
 } = require("../services/aiService");
+const { buildGeneralReferenceLesson } = require("../data/lessonFallbackContent");
 const {
   getAppBaseUrl,
   dispatchEmailInBackground,
@@ -276,7 +278,12 @@ router.post("/generate", protect, async (req, res) => {
     const previousStatusMap = new Map(
       (existing?.topics || []).map((t) => [
         t.name.toLowerCase(),
-        { status: t.status, progressPct: t.progressPct, completedAt: t.completedAt },
+        {
+          status: t.status,
+          progressPct: t.progressPct,
+          completedAt: t.completedAt,
+          lessonContent: t.lessonContent || null,
+        },
       ])
     );
 
@@ -317,7 +324,18 @@ router.post("/generate", protect, async (req, res) => {
       }));
     }
 
-    const mappedTopics = planTopics.map((t, idx) => {
+    const seenTopicIds = new Set();
+    const uniquePlanTopics = [];
+    for (const t of planTopics) {
+      const name = String(t?.name || "").trim();
+      if (!name) continue;
+      const slug = toTopicId(name, uniquePlanTopics.length + 1);
+      if (seenTopicIds.has(slug)) continue;
+      seenTopicIds.add(slug);
+      uniquePlanTopics.push({ ...t, name });
+    }
+
+    const mappedTopics = uniquePlanTopics.map((t, idx) => {
       const name = String(t.name || `Topic ${idx + 1}`).trim();
       const prev = previousStatusMap.get(name.toLowerCase());
       const level = ["Beginner", "Intermediate", "Advanced"].includes(t.level)
@@ -337,7 +355,7 @@ router.post("/generate", protect, async (req, res) => {
         progressPct: prev?.status === "completed" ? 100 : prev?.progressPct || 0,
         recommendedNext:
           t.recommendedNext ||
-          planTopics[idx + 1]?.name ||
+          uniquePlanTopics[idx + 1]?.name ||
           "Take Full Mock Interview",
         dailyTarget: String(t.dailyTarget || "30 min practice"),
         practiceRecommendations: Array.isArray(t.practiceRecommendations)
@@ -351,6 +369,7 @@ router.post("/generate", protect, async (req, res) => {
           : [],
         sourceAccuracyPct: live.rankedTopicMap.get(name.toLowerCase()) ?? null,
         completedAt: prev?.completedAt || null,
+        lessonContent: prev?.lessonContent || null,
       };
     });
 
@@ -396,6 +415,134 @@ router.post("/generate", protect, async (req, res) => {
   } catch (error) {
     return res.status(500).json({
       message: error.message || "Failed to generate learning roadmap.",
+    });
+  }
+});
+
+// GET /api/roadmap/continue - Find the last unfinished lesson to resume smoothly
+router.get("/continue", protect, async (req, res) => {
+  try {
+    const roadmap = await LearningRoadmap.findOne({ user: req.user._id });
+    if (!roadmap || !Array.isArray(roadmap.topics) || roadmap.topics.length === 0) {
+      return res.json({
+        exists: false,
+        topic: null,
+        roadmap: roadmap || null,
+      });
+    }
+
+    const topics = roadmap.topics;
+    let target = null;
+
+    if (roadmap.lastOpenedTopicId) {
+      const last = topics.find((t) => t.topicId === roadmap.lastOpenedTopicId);
+      if (last && last.status !== "completed") {
+        target = last;
+      }
+    }
+    if (!target) {
+      target = topics.find((t) => t.status === "in_progress");
+    }
+    if (!target) {
+      target = topics.find((t) => t.status !== "completed");
+    }
+    if (!target) {
+      target = topics[0];
+    }
+
+    roadmap.lastOpenedTopicId = target.topicId;
+    await roadmap.save();
+
+    return res.json({
+      exists: true,
+      topic: target,
+      roadmap,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || "Failed to resume learning roadmap.",
+    });
+  }
+});
+
+// GET /api/roadmap/topics/:topicId/lesson - Fetch cached lesson or generate via Gemini AI
+router.get("/topics/:topicId/lesson", protect, async (req, res) => {
+  try {
+    const roadmap = await LearningRoadmap.findOne({ user: req.user._id });
+    if (!roadmap) {
+      return res.status(404).json({ message: "Learning roadmap not found." });
+    }
+
+    const topic = (roadmap.topics || []).find(
+      (t) => t.topicId === String(req.params.topicId)
+    );
+    if (!topic) {
+      return res.status(404).json({ message: "Roadmap topic not found." });
+    }
+
+    const forceRefresh = req.query?.refresh === "true";
+    const hasCachedLesson =
+      topic.lessonContent &&
+      typeof topic.lessonContent.introduction === "string" &&
+      topic.lessonContent.introduction.trim().length > 0 &&
+      Array.isArray(topic.lessonContent.sections) &&
+      topic.lessonContent.sections.length > 0;
+
+    let aiNotice = "";
+    if (!hasCachedLesson || forceRefresh) {
+      let lesson = null;
+
+      if (hasValidGeminiKey()) {
+        try {
+          lesson = await generateTopicLessonContent({
+            topicName: topic.name,
+            level: topic.level,
+            targetRole: roadmap.targetRole || "Full Stack Developer",
+          });
+        } catch (aiErr) {
+          console.warn(
+            `[Roadmap Lesson] Gemini failed for "${topic.name}", using reference lesson:`,
+            aiErr?.message || aiErr
+          );
+          aiNotice =
+            "Gemini AI is temporarily unavailable — showing a verified reference lesson. You can click Regenerate with AI anytime.";
+        }
+      } else {
+        aiNotice =
+          "Gemini API key is not configured — showing a verified reference lesson.";
+      }
+
+      if (!lesson) {
+        lesson = buildGeneralReferenceLesson({
+          topicName: topic.name,
+          level: topic.level,
+          targetRole: roadmap.targetRole || "Full Stack Developer",
+        });
+      }
+
+      topic.lessonContent = lesson;
+    }
+
+    // Track user progress & last opened lesson persistently
+    if (topic.status === "pending") {
+      topic.status = "in_progress";
+      topic.progressPct = Math.max(Number(topic.progressPct) || 0, 20);
+    }
+    roadmap.lastOpenedTopicId = topic.topicId;
+    roadmap.markModified("topics");
+    recomputeRoadmapCounts(roadmap);
+    await roadmap.save();
+
+    return res.json({
+      topic,
+      lesson: topic.lessonContent,
+      generatedWithAI: Boolean(topic.lessonContent?.generatedWithAI),
+      aiNotice,
+      roadmap,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || "Failed to load topic lesson.",
     });
   }
 });
@@ -447,6 +594,7 @@ router.patch("/topics/:topicId", protect, async (req, res) => {
       }
     }
 
+    roadmap.lastOpenedTopicId = topic.topicId;
     roadmap.markModified("topics");
     recomputeRoadmapCounts(roadmap);
     await roadmap.save();

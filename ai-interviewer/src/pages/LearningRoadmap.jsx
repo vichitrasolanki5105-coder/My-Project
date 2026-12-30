@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -18,15 +18,19 @@ import {
   Target,
 } from "lucide-react";
 import {
+  continueRoadmapLessonApi,
   generateRoadmapApi,
   getRoadmapApi,
+  getRoadmapLessonApi,
   updateRoadmapTopicApi,
 } from "../utils/api";
+import RoadmapLessonView from "../components/RoadmapLessonView";
 import "./LearningRoadmap.css";
 
 const LEVEL_FILTERS = ["All", "Beginner", "Intermediate", "Advanced"];
 
 export default function LearningRoadmap({
+  autoContinue = false,
   onBackHome,
   onOpenPractice,
   onOpenMockInterview,
@@ -42,13 +46,79 @@ export default function LearningRoadmap({
   const [levelFilter, setLevelFilter] = useState("All");
   const [error, setError] = useState("");
 
+  // Active Lesson Reader state
+  const [activeTopicId, setActiveTopicId] = useState("");
+  const [activeLesson, setActiveLesson] = useState(null);
+  const [lessonLoading, setLessonLoading] = useState(false);
+  const [lessonError, setLessonError] = useState("");
+  const [aiNotice, setAiNotice] = useState("");
+
+  const openTopicLesson = useCallback(
+    async (topicId, refresh = false) => {
+      if (!topicId) return;
+      setActiveTopicId(topicId);
+      setLessonLoading(true);
+      setLessonError("");
+      setAiNotice("");
+      try {
+        const res = await getRoadmapLessonApi(topicId, refresh);
+        if (res?.roadmap) {
+          setRoadmap(res.roadmap);
+        }
+        setActiveLesson(res?.lesson || res?.topic?.lessonContent || null);
+        setAiNotice(res?.aiNotice || "");
+      } catch (err) {
+        if (err?.status === 401 && onAuthExpired) {
+          onAuthExpired();
+          return;
+        }
+        setLessonError(err?.message || "Failed to load lesson content.");
+      } finally {
+        setLessonLoading(false);
+      }
+    },
+    [onAuthExpired]
+  );
+
+  const handleContinueLearning = useCallback(async () => {
+    setError("");
+    setLessonLoading(true);
+    try {
+      const res = await continueRoadmapLessonApi();
+      if (res?.roadmap) {
+        setRoadmap(res.roadmap);
+      }
+      if (res?.exists && res?.topic?.topicId) {
+        await openTopicLesson(res.topic.topicId, false);
+      } else {
+        setLessonLoading(false);
+      }
+    } catch (err) {
+      setLessonLoading(false);
+      if (err?.status === 401 && onAuthExpired) {
+        onAuthExpired();
+        return;
+      }
+      setError(err?.message || "Unable to resume your learning roadmap.");
+    }
+  }, [onAuthExpired, openTopicLesson]);
+
   useEffect(() => {
     let active = true;
     getRoadmapApi()
-      .then((res) => {
+      .then(async (res) => {
         if (!active) return;
         setAnalysis(res?.analysis || null);
         setRoadmap(res?.roadmap || null);
+
+        // Auto-open last unfinished lesson when navigating via Dashboard "Continue Learning"
+        if (autoContinue && res?.exists && res?.roadmap?.topics?.length > 0) {
+          const contRes = await continueRoadmapLessonApi().catch(() => null);
+          if (!active) return;
+          if (contRes?.exists && contRes?.topic?.topicId) {
+            await openTopicLesson(contRes.topic.topicId, false);
+          }
+        }
       })
       .catch((err) => {
         if (!active) return;
@@ -64,7 +134,7 @@ export default function LearningRoadmap({
     return () => {
       active = false;
     };
-  }, [onAuthExpired]);
+  }, [autoContinue, onAuthExpired, openTopicLesson]);
 
   const handleGenerate = async () => {
     if (generating) return;
@@ -111,6 +181,11 @@ export default function LearningRoadmap({
     return list.filter((t) => t.level === levelFilter);
   }, [levelFilter, roadmap]);
 
+  const activeTopic = useMemo(() => {
+    if (!activeTopicId || !Array.isArray(roadmap?.topics)) return null;
+    return roadmap.topics.find((t) => t.topicId === activeTopicId) || null;
+  }, [activeTopicId, roadmap]);
+
   const activeAnalysis = roadmap?.analysis || analysis;
 
   return (
@@ -128,7 +203,13 @@ export default function LearningRoadmap({
               <button type="button" onClick={onOpenPractice}>Practice</button>
             )}
             <button type="button" onClick={onOpenMockInterview}>Mock Interview</button>
-            <button type="button" className="active">Learning Roadmap</button>
+            <button
+              type="button"
+              className="active"
+              onClick={() => setActiveTopicId("")}
+            >
+              Learning Roadmap
+            </button>
             {onOpenLeaderboard && (
               <button type="button" onClick={onOpenLeaderboard}>Leaderboard</button>
             )}
@@ -137,21 +218,30 @@ export default function LearningRoadmap({
             </button>
           </nav>
 
-          <button type="button" className="rm-back-btn" onClick={onBackHome}>
-            <ArrowLeft size={15} /> Back
+          <button
+            type="button"
+            className="rm-back-btn"
+            onClick={() => {
+              if (activeTopicId) setActiveTopicId("");
+              else onBackHome();
+            }}
+          >
+            <ArrowLeft size={15} /> {activeTopicId ? "Overview" : "Back"}
           </button>
         </header>
 
-        <section className="rm-hero">
-          <span className="rm-kicker">
-            <Compass size={13} />
-            AI-BASED PERSONALIZED LEARNING ROADMAP
-          </span>
-          <h1>Your Interview Preparation Roadmap</h1>
-          <p>
-            Tailored from your real Mock Interview and Practice Mode results using Gemini AI. Track progress across Beginner, Intermediate, and Advanced topics.
-          </p>
-        </section>
+        {!activeTopicId && (
+          <section className="rm-hero">
+            <span className="rm-kicker">
+              <Compass size={13} />
+              AI-BASED PERSONALIZED LEARNING ROADMAP
+            </span>
+            <h1>Your Interview Preparation Roadmap</h1>
+            <p>
+              Tailored from your real Mock Interview and Practice Mode results using Gemini AI. Open any topic for beginner-friendly lessons, examples, 5 MCQs, and exercises.
+            </p>
+          </section>
+        )}
 
         {error && (
           <div className="rm-error-banner" role="alert">
@@ -165,6 +255,21 @@ export default function LearningRoadmap({
             <Loader2 size={24} className="rm-spin" />
             <span>Analyzing your performance and loading roadmap...</span>
           </div>
+        ) : activeTopicId && activeTopic ? (
+          <RoadmapLessonView
+            key={activeTopic.topicId}
+            roadmap={roadmap}
+            activeTopic={activeTopic}
+            lesson={activeLesson}
+            lessonLoading={lessonLoading}
+            lessonError={lessonError}
+            aiNotice={aiNotice}
+            updatingTopicId={updatingTopicId}
+            onSelectTopic={(id) => openTopicLesson(id, false)}
+            onBackToOverview={() => setActiveTopicId("")}
+            onRefreshLesson={(id) => openTopicLesson(id, true)}
+            onToggleComplete={handleTopicStatus}
+          />
         ) : (
           <>
             {/* Top Progress & Generate Bar */}
@@ -186,27 +291,44 @@ export default function LearningRoadmap({
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  className="rm-generate-btn"
-                  disabled={generating}
-                  onClick={handleGenerate}
-                >
-                  {generating ? (
-                    <Loader2 size={16} className="rm-spin" />
-                  ) : roadmap ? (
-                    <RefreshCw size={15} />
-                  ) : (
-                    <Sparkles size={16} />
+                <div className="rm-progress-actions">
+                  {roadmap?.topics?.length > 0 && (
+                    <button
+                      type="button"
+                      className="rm-generate-btn"
+                      onClick={handleContinueLearning}
+                    >
+                      <Play size={15} />
+                      <span>Continue Learning</span>
+                    </button>
                   )}
-                  <span>
-                    {generating
-                      ? "Generating Roadmap..."
-                      : roadmap
-                      ? "Refresh AI Roadmap"
-                      : "Generate My Roadmap"}
-                  </span>
-                </button>
+
+                  <button
+                    type="button"
+                    className={
+                      roadmap?.topics?.length > 0
+                        ? "rm-action-btn secondary"
+                        : "rm-generate-btn"
+                    }
+                    disabled={generating}
+                    onClick={handleGenerate}
+                  >
+                    {generating ? (
+                      <Loader2 size={16} className="rm-spin" />
+                    ) : roadmap ? (
+                      <RefreshCw size={15} />
+                    ) : (
+                      <Sparkles size={16} />
+                    )}
+                    <span>
+                      {generating
+                        ? "Generating Roadmap..."
+                        : roadmap
+                        ? "Refresh AI Roadmap"
+                        : "Generate My Roadmap"}
+                    </span>
+                  </button>
+                </div>
               </div>
 
               <div className="rm-progress-track">
@@ -397,21 +519,20 @@ export default function LearningRoadmap({
                         </small>
 
                         <div className="rm-card-actions">
-                          {!isDone && (
-                            <button
-                              type="button"
-                              className="rm-action-btn secondary"
-                              disabled={busy}
-                              onClick={() =>
-                                handleTopicStatus(topic.topicId, "in_progress")
-                              }
-                            >
-                              <Play size={13} />
-                              <span>
-                                {isActive ? "Continue Learning" : "Start Learning"}
-                              </span>
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            className="rm-action-btn secondary"
+                            onClick={() => openTopicLesson(topic.topicId, false)}
+                          >
+                            <Play size={13} />
+                            <span>
+                              {isDone
+                                ? "Review Lesson"
+                                : isActive
+                                ? "Continue Learning"
+                                : "Start Learning"}
+                            </span>
+                          </button>
 
                           <button
                             type="button"
