@@ -13,6 +13,7 @@ import PracticeMode from "./pages/PracticeMode";
 import Leaderboard from "./pages/Leaderboard";
 import LearningRoadmap from "./pages/LearningRoadmap";
 import AdminPanel from "./pages/AdminPanel";
+import InterviewReportPage from "./pages/InterviewReportPage";
 import AssessmentFlow from "./components/AssessmentFlow";
 import Navbar from "./components/Navbar";
 import HeroCarousel from "./components/HeroCarousel";
@@ -106,6 +107,7 @@ function App() {
       return false;
     }
   });
+  const [reportInterviewId, setReportInterviewId] = useState("");
   const [resetToken, setResetToken] = useState(() => {
     try {
       if (typeof window === "undefined") return "";
@@ -131,6 +133,7 @@ function App() {
     setShowLeaderboard(false);
     setShowRoadmap(false);
     setShowAdmin(false);
+    setReportInterviewId("");
     setInterviewDetails(null);
 
     if (
@@ -453,7 +456,7 @@ function App() {
         ? true
         : await restoreActiveCodingSession();
       if (!resumed) {
-        navigateToDashboard();
+        navigateToHome();
       }
     } catch (error) {
       setAuthError(
@@ -590,12 +593,28 @@ function App() {
     setShowAdmin(true);
   };
 
+  const handleViewReport = (interviewId) => {
+    if (!user || !getAuthToken()) {
+      openLogin("Please sign in to view your interview report.");
+      return;
+    }
+    setShowDashboard(false);
+    setShowSetup(false);
+    setShowInterview(false);
+    setShowPractice(false);
+    setShowLeaderboard(false);
+    setShowRoadmap(false);
+    setShowAdmin(false);
+    setReportInterviewId(String(interviewId));
+  };
+
   // BACK TO DASHBOARD
   const handleBackToDashboard = () => {
     setShowPractice(false);
     setShowLeaderboard(false);
     setShowRoadmap(false);
     setShowAdmin(false);
+    setReportInterviewId("");
     navigateToDashboard();
   };
 
@@ -746,6 +765,20 @@ function App() {
     );
   }
 
+  // INTERVIEW REPORT & PDF PAGE (PROTECTED, OWNER-ONLY VIA API)
+  if (reportInterviewId) {
+    return (
+      <ProtectedRoute user={user} onUnauthorized={handleUnauthorizedRedirect}>
+        <InterviewReportPage
+          interviewId={reportInterviewId}
+          user={user}
+          onBackToDashboard={handleBackToDashboard}
+          onAuthExpired={handleUnauthorizedRedirect}
+        />
+      </ProtectedRoute>
+    );
+  }
+
   // DASHBOARD PAGE (PROTECTED)
   if (showDashboard) {
     return (
@@ -756,6 +789,7 @@ function App() {
           onLogout={handleLogout}
           onStartInterview={handleStartSetup}
           onOpenRoadmap={handleOpenRoadmap}
+          onViewReport={handleViewReport}
         />
       </ProtectedRoute>
     );

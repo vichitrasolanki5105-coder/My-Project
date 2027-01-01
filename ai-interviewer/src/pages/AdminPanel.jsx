@@ -18,9 +18,11 @@ import {
   Plus,
   ShieldCheck,
   Trash2,
+  TrendingUp,
   Users,
   X,
 } from "lucide-react";
+import AdminGrowthAnalytics from "../components/AdminGrowthAnalytics";
 import {
   createAdminQuestionApi,
   deleteAdminQuestionApi,
@@ -59,6 +61,7 @@ const QUESTION_CATEGORIES = [
 
 const NAV_SECTIONS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
+  { id: "analytics", label: "User Activity & Growth Analytics", icon: TrendingUp },
   { id: "users", label: "Users", icon: Users },
   { id: "questions", label: "Questions", icon: FileCode2 },
   { id: "interviews", label: "Interviews", icon: ClipboardList },
@@ -437,7 +440,9 @@ export default function AdminPanel({ user, onBackHome, onOpenDashboard, onLogout
             </div>
           )}
 
-          {loading ? (
+          {section === "analytics" ? (
+            <AdminGrowthAnalytics />
+          ) : loading ? (
             <div className="adm-loading" role="status">
               <Loader2 size={20} className="adm-spin" />
               <span>Loading live data...</span>

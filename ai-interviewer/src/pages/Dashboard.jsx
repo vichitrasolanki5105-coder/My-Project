@@ -93,6 +93,7 @@ export default function Dashboard({
   user,
   onStartInterview,
   onOpenRoadmap,
+  onViewReport,
   onBackHome,
   onLogout,
 }) {
@@ -1082,6 +1083,28 @@ export default function Dashboard({
                     >
                       <Eye size={15} />
                     </button>
+
+                    {onViewReport && (
+                      <button
+                        type="button"
+                        className="recent-view-btn"
+                        aria-label={`View full report for ${item.role}`}
+                        title="View Report & Download PDF"
+                        style={{
+                          width: "auto",
+                          padding: "0 10px",
+                          gap: 5,
+                          fontSize: 12,
+                          fontWeight: 600,
+                          color: "#d8b4fe",
+                          borderColor: "rgba(167, 139, 250, 0.45)",
+                        }}
+                        onClick={() => onViewReport(item.id)}
+                      >
+                        <FileText size={13} />
+                        <span>View Report</span>
+                      </button>
+                    )}
 
                     <button
                       type="button"

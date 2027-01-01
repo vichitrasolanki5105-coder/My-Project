@@ -752,3 +752,29 @@ export function getAdminAuditLogsApi({ page = 1, limit = 20 } = {}) {
     auth: true,
   });
 }
+
+export function getAdminGrowthAnalyticsApi(range = "30d") {
+  return apiRequest(`/admin/analytics/growth?range=${encodeURIComponent(range)}`, {
+    method: "GET",
+    auth: true,
+  });
+}
+
+export function getAdminRecentActivityApi({
+  page = 1,
+  limit = 12,
+  search = "",
+  type = "",
+  fromDate = "",
+  toDate = "",
+} = {}) {
+  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+  if (search) params.set("search", search);
+  if (type) params.set("type", type);
+  if (fromDate) params.set("fromDate", fromDate);
+  if (toDate) params.set("toDate", toDate);
+  return apiRequest(`/admin/analytics/activity?${params.toString()}`, {
+    method: "GET",
+    auth: true,
+  });
+}

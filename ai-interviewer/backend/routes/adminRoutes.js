@@ -946,4 +946,544 @@ router.get("/audit-logs", async (req, res) => {
   }
 });
 
+// ============================================================
+// 8. USER ACTIVITY & GROWTH ANALYTICS (REAL MONGODB AGGREGATIONS)
+// ============================================================
+function getRangeConfig(rangeKey) {
+  const now = new Date();
+  const key = ["7d", "30d", "90d", "12m"].includes(rangeKey) ? rangeKey : "30d";
+  let days = 30;
+  let monthly = false;
+  if (key === "7d") days = 7;
+  else if (key === "90d") days = 90;
+  else if (key === "12m") {
+    days = 365;
+    monthly = true;
+  }
+  const startDate = new Date(now);
+  if (monthly) {
+    startDate.setMonth(startDate.getMonth() - 11, 1);
+    startDate.setHours(0, 0, 0, 0);
+  } else {
+    startDate.setDate(startDate.getDate() - (days - 1));
+    startDate.setHours(0, 0, 0, 0);
+  }
+  return { key, startDate, now, monthly, days };
+}
+
+function buildBuckets(rangeCfg) {
+  const buckets = [];
+  const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  if (rangeCfg.monthly) {
+    const cursor = new Date(rangeCfg.startDate);
+    for (let i = 0; i < 12; i += 1) {
+      const key = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}`;
+      const label = `${monthNames[cursor.getMonth()]} ${String(cursor.getFullYear()).slice(2)}`;
+      buckets.push({ key, label });
+      cursor.setMonth(cursor.getMonth() + 1, 1);
+    }
+  } else {
+    const cursor = new Date(rangeCfg.startDate);
+    for (let i = 0; i < rangeCfg.days; i += 1) {
+      const key = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}-${String(
+        cursor.getDate()
+      ).padStart(2, "0")}`;
+      const label = `${monthNames[cursor.getMonth()]} ${cursor.getDate()}`;
+      buckets.push({ key, label });
+      cursor.setDate(cursor.getDate() + 1);
+    }
+  }
+  return buckets;
+}
+
+router.get("/analytics/growth", async (req, res) => {
+  try {
+    const rangeCfg = getRangeConfig(String(req.query?.range || "30d").toLowerCase());
+    const now = rangeCfg.now;
+    const todayStart = new Date(now);
+    todayStart.setHours(0, 0, 0, 0);
+    const weekStart = new Date(now.getTime() - 7 * 86400 * 1000);
+    const monthStart = new Date(now.getTime() - 30 * 86400 * 1000);
+    const yearStart = new Date(now);
+    yearStart.setMonth(yearStart.getMonth() - 11, 1);
+    yearStart.setHours(0, 0, 0, 0);
+
+    const dateFmt = rangeCfg.monthly ? "%Y-%m" : "%Y-%m-%d";
+
+    const [
+      totalUsers,
+      newUsersToday,
+      newUsersThisWeek,
+      newUsersThisMonth,
+      usersBeforeRange,
+      regBucketsRaw,
+      totalInterviews,
+      interviewScoreAgg,
+      mcqPartCount,
+      codingPartCount,
+      writtenPartCount,
+      topCategoriesRaw,
+      interviewBucketsRaw,
+      totalPracticeSessions,
+      completedPracticeCount,
+      practiceScoreAgg,
+      popularSubjectsRaw,
+      popularLanguagesRaw,
+      difficultyDistRaw,
+      practiceBucketsRaw,
+      monthlyPerfRaw,
+      interviewUserIds,
+      practiceUserIds,
+      roadmapUserIds,
+      dauInterviewIds,
+      dauPracticeIds,
+      wauInterviewIds,
+      wauPracticeIds,
+      mauInterviewIds,
+      mauPracticeIds,
+      regularPracticeRaw,
+      recentRegisteredRaw,
+      recentInterviewUsersRaw,
+      recentPracticeUsersRaw,
+    ] = await Promise.all([
+      User.countDocuments(),
+      User.countDocuments({ createdAt: { $gte: todayStart } }),
+      User.countDocuments({ createdAt: { $gte: weekStart } }),
+      User.countDocuments({ createdAt: { $gte: monthStart } }),
+      User.countDocuments({ createdAt: { $lt: rangeCfg.startDate } }),
+      User.aggregate([
+        { $match: { createdAt: { $gte: rangeCfg.startDate } } },
+        {
+          $group: {
+            _id: { $dateToString: { format: dateFmt, date: "$createdAt" } },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      Interview.countDocuments(),
+      Interview.aggregate([
+        { $group: { _id: null, avgScore: { $avg: "$score" } } },
+      ]),
+      Interview.countDocuments({
+        $or: [
+          { "stageReport.mcq.totalQuestions": { $gt: 0 } },
+          { interviewMode: "assessment" },
+        ],
+      }),
+      Interview.countDocuments({
+        $or: [
+          { interviewMode: "coding" },
+          { "stageReport.coding.totalQuestions": { $gt: 0 } },
+        ],
+      }),
+      Interview.countDocuments({
+        $or: [
+          { interviewMode: { $in: ["text", "voice"] } },
+          { "stageReport.voiceWritten.totalQuestions": { $gt: 0 } },
+        ],
+      }),
+      Interview.aggregate([
+        {
+          $group: {
+            _id: { $ifNull: ["$role", "General"] },
+            count: { $sum: 1 },
+            avgScore: { $avg: "$score" },
+          },
+        },
+        { $sort: { count: -1 } },
+        { $limit: 8 },
+      ]),
+      Interview.aggregate([
+        { $match: { date: { $gte: rangeCfg.startDate } } },
+        {
+          $group: {
+            _id: { $dateToString: { format: dateFmt, date: "$date" } },
+            count: { $sum: 1 },
+            users: { $addToSet: "$user" },
+          },
+        },
+      ]),
+      PracticeSession.countDocuments(),
+      PracticeSession.countDocuments({ status: "completed" }),
+      PracticeSession.aggregate([
+        { $match: { status: "completed" } },
+        { $group: { _id: null, avgScore: { $avg: "$score" } } },
+      ]),
+      PracticeSession.aggregate([
+        {
+          $group: {
+            _id: { $ifNull: ["$topic", "General"] },
+            count: { $sum: 1 },
+          },
+        },
+        { $sort: { count: -1 } },
+        { $limit: 8 },
+      ]),
+      PracticeSession.aggregate([
+        { $match: { practiceType: "coding" } },
+        {
+          $group: {
+            _id: { $ifNull: ["$language", "javascript"] },
+            count: { $sum: 1 },
+          },
+        },
+        { $sort: { count: -1 } },
+        { $limit: 6 },
+      ]),
+      PracticeSession.aggregate([
+        {
+          $group: {
+            _id: { $ifNull: ["$difficulty", "Medium"] },
+            count: { $sum: 1 },
+          },
+        },
+        { $sort: { count: -1 } },
+      ]),
+      PracticeSession.aggregate([
+        { $match: { createdAt: { $gte: rangeCfg.startDate } } },
+        {
+          $group: {
+            _id: { $dateToString: { format: dateFmt, date: "$createdAt" } },
+            count: { $sum: 1 },
+            users: { $addToSet: "$user" },
+          },
+        },
+      ]),
+      Interview.aggregate([
+        { $match: { date: { $gte: yearStart } } },
+        {
+          $group: {
+            _id: { $dateToString: { format: "%Y-%m", date: "$date" } },
+            avgScore: { $avg: "$score" },
+            count: { $sum: 1 },
+          },
+        },
+        { $sort: { _id: 1 } },
+      ]),
+      Interview.distinct("user"),
+      PracticeSession.distinct("user"),
+      LearningRoadmap.distinct("user"),
+      Interview.distinct("user", { date: { $gte: todayStart } }),
+      PracticeSession.distinct("user", { createdAt: { $gte: todayStart } }),
+      Interview.distinct("user", { date: { $gte: weekStart } }),
+      PracticeSession.distinct("user", { createdAt: { $gte: weekStart } }),
+      Interview.distinct("user", { date: { $gte: monthStart } }),
+      PracticeSession.distinct("user", { createdAt: { $gte: monthStart } }),
+      PracticeSession.aggregate([
+        { $match: { status: "completed" } },
+        { $group: { _id: "$user", sessions: { $sum: 1 } } },
+        { $match: { sessions: { $gte: 2 } } },
+        { $count: "total" },
+      ]),
+      User.find()
+        .sort({ createdAt: -1 })
+        .limit(6)
+        .select("name role isActive createdAt")
+        .lean(),
+      Interview.aggregate([
+        { $sort: { date: -1 } },
+        {
+          $group: {
+            _id: "$user",
+            lastActive: { $max: "$date" },
+            interviews: { $sum: 1 },
+          },
+        },
+        { $sort: { lastActive: -1 } },
+        { $limit: 10 },
+      ]),
+      PracticeSession.aggregate([
+        { $sort: { createdAt: -1 } },
+        {
+          $group: {
+            _id: "$user",
+            lastActive: { $max: "$createdAt" },
+            practiceCount: { $sum: 1 },
+          },
+        },
+        { $sort: { lastActive: -1 } },
+        { $limit: 10 },
+      ]),
+    ]);
+
+    const allActiveSet = new Set([
+      ...interviewUserIds.map(String),
+      ...practiceUserIds.map(String),
+      ...roadmapUserIds.map(String),
+    ]);
+    const dauSet = new Set([...dauInterviewIds.map(String), ...dauPracticeIds.map(String)]);
+    const wauSet = new Set([...wauInterviewIds.map(String), ...wauPracticeIds.map(String)]);
+    const mauSet = new Set([...mauInterviewIds.map(String), ...mauPracticeIds.map(String)]);
+
+    const buckets = buildBuckets(rangeCfg);
+    const regMap = new Map(regBucketsRaw.map((b) => [b._id, b.count]));
+    const ivMap = new Map(interviewBucketsRaw.map((b) => [b._id, b]));
+    const prMap = new Map(practiceBucketsRaw.map((b) => [b._id, b]));
+
+    let runningTotal = usersBeforeRange;
+    const registrations = buckets.map((b) => {
+      const count = regMap.get(b.key) || 0;
+      runningTotal += count;
+      return { key: b.key, label: b.label, count, cumulative: runningTotal };
+    });
+
+    const dailyActivity = buckets.map((b) => {
+      const iv = ivMap.get(b.key);
+      const pr = prMap.get(b.key);
+      const activeIds = new Set([
+        ...((iv?.users || []).map(String)),
+        ...((pr?.users || []).map(String)),
+      ]);
+      return {
+        key: b.key,
+        label: b.label,
+        activeUsers: activeIds.size,
+        interviews: iv?.count || 0,
+        practiceSessions: pr?.count || 0,
+      };
+    });
+
+    // Monthly performance trend (12 months)
+    const monthBuckets = buildBuckets({
+      monthly: true,
+      startDate: yearStart,
+      days: 365,
+    });
+    const perfMap = new Map(monthlyPerfRaw.map((m) => [m._id, m]));
+    const monthlyPerformance = monthBuckets.map((b) => ({
+      label: b.label,
+      avgScore: Math.round(perfMap.get(b.key)?.avgScore || 0),
+      interviews: perfMap.get(b.key)?.count || 0,
+    }));
+
+    // Merge recently active users (without exposing emails/passwords)
+    const activeSummaryMap = new Map();
+    for (const row of recentInterviewUsersRaw) {
+      const id = String(row._id);
+      activeSummaryMap.set(id, {
+        userId: id,
+        lastActive: row.lastActive,
+        interviews: row.interviews,
+        practiceCount: 0,
+      });
+    }
+    for (const row of recentPracticeUsersRaw) {
+      const id = String(row._id);
+      const existing = activeSummaryMap.get(id) || {
+        userId: id,
+        lastActive: row.lastActive,
+        interviews: 0,
+        practiceCount: 0,
+      };
+      if (new Date(row.lastActive) > new Date(existing.lastActive)) {
+        existing.lastActive = row.lastActive;
+      }
+      existing.practiceCount = row.practiceCount;
+      activeSummaryMap.set(id, existing);
+    }
+    const topActiveIds = Array.from(activeSummaryMap.values())
+      .sort((a, b) => new Date(b.lastActive) - new Date(a.lastActive))
+      .slice(0, 6);
+    const activeUsersMeta = await User.find({
+      _id: { $in: topActiveIds.map((u) => u.userId) },
+    })
+      .select("name")
+      .lean();
+    const userNameMap = new Map(activeUsersMeta.map((u) => [String(u._id), u.name]));
+
+    const recentActiveUsers = topActiveIds.map((item) => ({
+      id: item.userId,
+      name: userNameMap.get(item.userId) || "Candidate",
+      lastActive: item.lastActive,
+      interviews: item.interviews,
+      practiceCount: item.practiceCount,
+    }));
+
+    return res.json({
+      range: rangeCfg.key,
+      summary: {
+        totalUsers,
+        totalActiveUsers: allActiveSet.size,
+        newUsersToday,
+        newUsersThisWeek,
+        newUsersThisMonth,
+        totalMockInterviews: totalInterviews,
+        totalCompletedInterviews: totalInterviews,
+        totalPracticeSessions,
+        completedPracticeSessions: completedPracticeCount,
+        avgInterviewScore: Math.round(interviewScoreAgg[0]?.avgScore || 0),
+        avgPracticeScore: Math.round(practiceScoreAgg[0]?.avgScore || 0),
+        dailyActiveUsers: dauSet.size,
+        weeklyActiveUsers: wauSet.size,
+        monthlyActiveUsers: mauSet.size,
+        usersWithCompletedInterviews: interviewUserIds.length,
+        regularPracticeUsers: regularPracticeRaw[0]?.total || 0,
+      },
+      registrations,
+      dailyActivity,
+      interviewAnalytics: {
+        total: totalInterviews,
+        completed: totalInterviews,
+        avgScore: Math.round(interviewScoreAgg[0]?.avgScore || 0),
+        mcqParticipation: mcqPartCount,
+        codingParticipation: codingPartCount,
+        writtenParticipation: writtenPartCount,
+        topCategories: topCategoriesRaw.map((c) => ({
+          category: c._id,
+          count: c.count,
+          avgScore: Math.round(c.avgScore || 0),
+        })),
+      },
+      practiceAnalytics: {
+        total: totalPracticeSessions,
+        avgScore: Math.round(practiceScoreAgg[0]?.avgScore || 0),
+        popularSubjects: popularSubjectsRaw.map((s) => ({
+          subject: s._id,
+          count: s.count,
+        })),
+        popularLanguages: popularLanguagesRaw.map((l) => ({
+          language: l._id,
+          count: l.count,
+        })),
+        difficultyDistribution: difficultyDistRaw.map((d) => ({
+          difficulty: d._id,
+          count: d.count,
+        })),
+      },
+      monthlyPerformance,
+      recentRegisteredUsers: recentRegisteredRaw.map((u) => ({
+        id: u._id,
+        name: u.name,
+        role: u.role || "user",
+        isActive: u.isActive !== false,
+        createdAt: u.createdAt,
+      })),
+      recentActiveUsers,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || "Failed to load user activity & growth analytics.",
+    });
+  }
+});
+
+router.get("/analytics/activity", async (req, res) => {
+  try {
+    const { page, limit, skip } = parsePagination(req.query, 12);
+    const search = String(req.query?.search || "").trim().toLowerCase();
+    const typeFilter = String(req.query?.type || "").trim().toLowerCase();
+    const fromDate = req.query?.fromDate ? new Date(req.query.fromDate) : null;
+    const toDate = req.query?.toDate ? new Date(req.query.toDate) : null;
+    if (toDate) toDate.setHours(23, 59, 59, 999);
+
+    const dateQuery = (field) => {
+      const q = {};
+      if (fromDate || toDate) {
+        q[field] = {};
+        if (fromDate) q[field].$gte = fromDate;
+        if (toDate) q[field].$lte = toDate;
+      }
+      return q;
+    };
+
+    const [users, interviews, practices, roadmaps] = await Promise.all([
+      !typeFilter || typeFilter === "registration"
+        ? User.find(dateQuery("createdAt"))
+            .sort({ createdAt: -1 })
+            .limit(120)
+            .select("name createdAt isActive")
+            .lean()
+        : [],
+      !typeFilter || typeFilter === "interview"
+        ? Interview.find(dateQuery("date"))
+            .sort({ date: -1 })
+            .limit(120)
+            .populate("user", "name")
+            .select("role interviewMode score performance date createdAt user")
+            .lean()
+        : [],
+      !typeFilter || typeFilter === "practice"
+        ? PracticeSession.find(dateQuery("createdAt"))
+            .sort({ createdAt: -1 })
+            .limit(120)
+            .populate("user", "name")
+            .select("topic practiceType status score createdAt user")
+            .lean()
+        : [],
+      !typeFilter || typeFilter === "roadmap"
+        ? LearningRoadmap.find(dateQuery("updatedAt"))
+            .sort({ updatedAt: -1 })
+            .limit(120)
+            .populate("user", "name")
+            .select("targetRole overallProgressPct updatedAt user")
+            .lean()
+        : [],
+    ]);
+
+    const combined = [
+      ...users.map((u) => ({
+        id: `reg-${u._id}`,
+        userName: u.name || "Candidate",
+        activityType: "Registration",
+        subject: "Account Created",
+        date: u.createdAt,
+        status: u.isActive !== false ? "Active" : "Inactive",
+      })),
+      ...interviews.map((iv) => ({
+        id: `iv-${iv._id}`,
+        userName: iv.user?.name || "Candidate",
+        activityType: "Interview",
+        subject: `${iv.role || "Mock Interview"} (${iv.interviewMode || "text"})`,
+        date: iv.date || iv.createdAt,
+        status: `Completed (${iv.score ?? 0}%)`,
+      })),
+      ...practices.map((ps) => ({
+        id: `pr-${ps._id}`,
+        userName: ps.user?.name || "Candidate",
+        activityType: "Practice",
+        subject: `${ps.topic || "General"} (${ps.practiceType || "mcq"})`,
+        date: ps.createdAt,
+        status:
+          ps.status === "completed"
+            ? `Completed (${ps.score ?? 0}%)`
+            : "In Progress",
+      })),
+      ...roadmaps.map((rm) => ({
+        id: `rm-${rm._id}`,
+        userName: rm.user?.name || "Candidate",
+        activityType: "Roadmap",
+        subject: rm.targetRole || "Learning Roadmap",
+        date: rm.updatedAt,
+        status: `${rm.overallProgressPct ?? 0}% Progress`,
+      })),
+    ]
+      .filter((item) => {
+        if (!search) return true;
+        return (
+          item.userName.toLowerCase().includes(search) ||
+          item.subject.toLowerCase().includes(search) ||
+          item.activityType.toLowerCase().includes(search)
+        );
+      })
+      .sort((a, b) => new Date(b.date) - new Date(a.date));
+
+    const total = combined.length;
+    const paginated = combined.slice(skip, skip + limit);
+
+    return res.json({
+      activities: paginated,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || "Failed to load recent activity log.",
+    });
+  }
+});
+
 module.exports = router;
