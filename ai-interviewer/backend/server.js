@@ -15,6 +15,7 @@ const {
   syncCurrentIpToAtlasAccessList,
 } = require("./services/atlasService");
 const authRoutes = require("./routes/authRoutes");
+const oauthRoutes = require("./routes/oauthRoutes");
 const interviewRoutes = require("./routes/interviewRoutes");
 const resumeRoutes = require("./routes/resumeRoutes");
 const codingRoutes = require("./routes/codingRoutes");
@@ -136,6 +137,7 @@ app.use("/api", async (req, res, next) => {
 });
 
 // API Routes
+app.use("/api/auth/oauth", oauthRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/interviews", interviewRoutes);
 app.use("/api/resume", resumeRoutes);

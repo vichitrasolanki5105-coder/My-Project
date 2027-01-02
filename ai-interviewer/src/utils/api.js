@@ -114,6 +114,33 @@ export function signupApi({ name, email, password }) {
   });
 }
 
+export function sendSignupOtpApi({ name, email, password, confirmPassword }) {
+  return apiRequest("/auth/send-otp", {
+    method: "POST",
+    body: { name, email, password, confirmPassword },
+    auth: false,
+  });
+}
+
+export function verifySignupOtpApi({ email, otp }) {
+  return apiRequest("/auth/verify-otp", {
+    method: "POST",
+    body: { email, otp },
+    auth: false,
+  });
+}
+
+export function getOAuthProvidersApi() {
+  return apiRequest("/auth/oauth/providers", {
+    method: "GET",
+    auth: false,
+  });
+}
+
+export function getOAuthStartUrl(provider) {
+  return `${API_BASE_URL}/auth/oauth/${encodeURIComponent(provider)}`;
+}
+
 export function loginApi({ email, password }) {
   return apiRequest("/auth/login", {
     method: "POST",

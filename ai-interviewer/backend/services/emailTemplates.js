@@ -396,10 +396,50 @@ function buildPasswordResetEmail({ name, resetUrl, expiresMinutes = 60 }) {
   };
 }
 
+function buildSignupOtpEmail({ name, otp, expiresMinutes = 5 }) {
+  const firstName = safeName(name);
+  const subject = "Verify Your InterviewAI Email — One-Time Code";
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px;">Hi <strong style="color:#ffffff;">${escapeHtml(firstName)}</strong>,</p>
+    <p style="margin:0 0 16px;">Use the 6-digit verification code below to complete your InterviewAI account signup:</p>
+    <div style="margin:18px 0;padding:18px;background:#191532;border:1px solid #4c1d95;border-radius:12px;text-align:center;">
+      <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.12em;color:#a78bfa;margin-bottom:6px;">Verification Code</div>
+      <div style="font-size:32px;font-weight:800;letter-spacing:0.28em;color:#ffffff;font-family:monospace;">${escapeHtml(otp)}</div>
+    </div>
+    <p style="margin:0 0 12px;font-size:13.5px;color:#cbd5e1;">
+      This code expires in <strong>${escapeHtml(expiresMinutes)} minutes</strong>. For your security, do not share this code with anyone.
+    </p>
+  `;
+
+  const text = [
+    `Hi ${firstName},`,
+    "",
+    "Use the 6-digit verification code below to complete your InterviewAI signup:",
+    "",
+    `OTP: ${otp}`,
+    "",
+    `This code expires in ${expiresMinutes} minutes. Do not share it with anyone.`,
+  ].join("\n");
+
+  return {
+    subject,
+    html: renderEmailShell({
+      preheader: "Your InterviewAI 6-digit email verification code.",
+      title: "Verify Your Email",
+      subtitle: "Complete your InterviewAI registration",
+      bodyHtml,
+      footerNote: "If you did not try to sign up for InterviewAI, you can safely ignore this email.",
+    }),
+    text,
+  };
+}
+
 module.exports = {
   buildWelcomeEmail,
   buildInterviewCompletionEmail,
   buildPerformanceReportEmail,
   buildLearningRoadmapEmail,
   buildPasswordResetEmail,
+  buildSignupOtpEmail,
 };

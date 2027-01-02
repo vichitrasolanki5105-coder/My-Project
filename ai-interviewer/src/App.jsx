@@ -68,6 +68,14 @@ function App() {
     ) {
       return "Please sign in to access your dashboard.";
     }
+    try {
+      if (typeof window !== "undefined") {
+        const oauthErr = new URLSearchParams(window.location.search).get("oauthError");
+        if (oauthErr) return oauthErr;
+      }
+    } catch {
+      // ignore
+    }
     return "";
   });
 
@@ -212,8 +220,31 @@ function App() {
     return false;
   }, []);
 
-  // VERIFY JWT TOKEN ON PAGE LOAD / REFRESH
+  // VERIFY JWT TOKEN (OR OAUTH CALLBACK TOKEN) ON PAGE LOAD / REFRESH
   useEffect(() => {
+    let oauthToken = "";
+    if (typeof window !== "undefined") {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        oauthToken = params.get("oauthToken") || "";
+        const oauthErr = params.get("oauthError") || "";
+        if (oauthToken || oauthErr) {
+          params.delete("oauthToken");
+          params.delete("oauthError");
+          const qs = params.toString();
+          window.history.replaceState(null, "", `${window.location.pathname || "/"}${qs ? `?${qs}` : ""}`);
+          if (oauthToken) {
+            setAuthSession(oauthToken, null);
+          }
+          if (oauthErr) {
+            Promise.resolve().then(() => setAuthPage("login"));
+          }
+        }
+      } catch {
+        // ignore URL parse errors
+      }
+    }
+
     if (
       typeof window !== "undefined" &&
       isProtectedPath(window.location.pathname) &&
@@ -222,8 +253,9 @@ function App() {
       window.history.replaceState(null, "", "/");
     }
 
-    const token = getAuthToken();
+    const token = oauthToken || getAuthToken();
     if (!token) {
+      Promise.resolve().then(() => setAuthChecking(false));
       return undefined;
     }
 
@@ -235,9 +267,25 @@ function App() {
 
         setUser(data.user);
         setAuthSession(token, data.user);
-        const restoredAssessment = await restoreActiveAssessment();
-        if (!restoredAssessment) {
-          await restoreActiveCodingSession();
+        if (oauthToken) {
+          setAuthPage(null);
+          setAuthError("");
+          setShowDashboard(false);
+          setShowSetup(false);
+          setShowInterview(false);
+          try {
+            sessionStorage.setItem("interviewAI_view", "home");
+          } catch {
+            // ignore
+          }
+          if (typeof window !== "undefined" && window.location.pathname !== "/") {
+            window.history.replaceState(null, "", "/");
+          }
+        } else {
+          const restoredAssessment = await restoreActiveAssessment();
+          if (!restoredAssessment) {
+            await restoreActiveCodingSession();
+          }
         }
       })
       .catch(() => {
@@ -914,6 +962,18 @@ function App() {
           }
           onChange={handleChange}
           onSubmit={handleSubmit}
+          onAuthSuccess={(token, verifiedUser) => {
+            setAuthSession(token, verifiedUser);
+            setUser(verifiedUser);
+            setAuthPage(null);
+            setAuthError("");
+            setFormData({
+              name: verifiedUser.name || "",
+              email: verifiedUser.email || "",
+              password: "",
+            });
+            navigateToHome();
+          }}
           onClose={closeAuth}
           onSwitchToLogin={() => openLogin("")}
           onSwitchToSignup={openSignup}

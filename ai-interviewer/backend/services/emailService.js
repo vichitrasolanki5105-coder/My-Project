@@ -220,6 +220,43 @@ async function sendEmailOnce({
 }
 
 /**
+ * Sends a security email directly via SMTP (never logs OTP/secrets) and returns status.
+ */
+async function sendDirectEmail({ to, template }) {
+  const recipient = String(to || "").trim().toLowerCase();
+  if (!isValidEmailAddress(recipient)) {
+    return { sent: false, reason: "invalid_email", message: "Invalid email address." };
+  }
+
+  const transporter = getTransporter();
+  if (!transporter) {
+    return {
+      sent: false,
+      reason: "smtp_not_configured",
+      message: "SMTP is not configured on the server. Add SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and EMAIL_FROM in backend/.env.",
+    };
+  }
+
+  const { from } = getSmtpConfig();
+  try {
+    const info = await transporter.sendMail({
+      from,
+      to: recipient,
+      subject: template.subject,
+      text: template.text,
+      html: template.html,
+    });
+    return { sent: true, messageId: info?.messageId || "" };
+  } catch (error) {
+    return {
+      sent: false,
+      reason: "smtp_error",
+      message: String(error?.message || "Failed to send email.").slice(0, 300),
+    };
+  }
+}
+
+/**
  * Dispatch an email asynchronously without blocking HTTP responses.
  */
 function dispatchEmailInBackground(payload) {
@@ -237,5 +274,6 @@ module.exports = {
   getAppBaseUrl,
   isPreferenceEnabled,
   sendEmailOnce,
+  sendDirectEmail,
   dispatchEmailInBackground,
 };

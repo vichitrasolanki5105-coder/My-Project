@@ -14,8 +14,14 @@ import {
   Sparkles,
   TrendingUp,
   ShieldCheck,
+  KeyRound,
 } from "lucide-react";
-import { forgotPasswordApi } from "../utils/api";
+import {
+  forgotPasswordApi,
+  getOAuthStartUrl,
+  sendSignupOtpApi,
+  verifySignupOtpApi,
+} from "../utils/api";
 
 const AUTH_HIGHLIGHTS = [
   {
@@ -78,9 +84,12 @@ function LinkedInIcon() {
   );
 }
 
-/**
- * Animated two-panel Sign In / Sign Up card modal connected to backend JWT auth.
- */
+function fmtCountdown(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
 export default function AuthModal({
   authPage,
   formData,
@@ -90,15 +99,55 @@ export default function AuthModal({
   onTogglePassword,
   onChange,
   onSubmit,
+  onAuthSuccess,
   onClose,
   onSwitchToLogin,
   onSwitchToSignup,
 }) {
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [otpBusy, setOtpBusy] = useState(false);
+  const [otpMessage, setOtpMessage] = useState("");
+  const [otpError, setOtpError] = useState("");
+  const [expiresLeft, setExpiresLeft] = useState(0);
+  const [cooldownLeft, setCooldownLeft] = useState(0);
+
   const [resetSent, setResetSent] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
   const [resetMsg, setResetMsg] = useState("");
   const [resetErr, setResetErr] = useState("");
-  const [socialNotice, setSocialNotice] = useState("");
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape" && !authLoading && !otpBusy) onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose, authLoading, otpBusy]);
+
+  useEffect(() => {
+    if (!otpSent || (expiresLeft <= 0 && cooldownLeft <= 0)) return undefined;
+    const timer = setInterval(() => {
+      setExpiresLeft((prev) => (prev > 0 ? prev - 1 : 0));
+      setCooldownLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [otpSent, expiresLeft, cooldownLeft]);
+
+  const isSignup = authPage === "signup";
+
+  const resetLocalMessages = () => {
+    setResetSent(false);
+    setResetMsg("");
+    setResetErr("");
+    setOtpSent(false);
+    setOtpCode("");
+    setOtpMessage("");
+    setOtpError("");
+    setExpiresLeft(0);
+    setCooldownLeft(0);
+  };
 
   const handleForgotPassword = async () => {
     const email = String(formData?.email || "").trim();
@@ -123,21 +172,79 @@ export default function AuthModal({
     }
   };
 
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === "Escape" && !authLoading) onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, authLoading]);
+  const handleSendOtp = async () => {
+    setOtpError("");
+    setOtpMessage("");
+    const name = String(formData?.name || "").trim();
+    const email = String(formData?.email || "").trim();
+    const password = String(formData?.password || "");
 
-  const isSignup = authPage === "signup";
+    if (!name || !email || !password || !confirmPassword) {
+      setOtpError("Please fill in Full Name, Email Address, Password, and Confirm Password.");
+      return;
+    }
+    if (password.length < 6) {
+      setOtpError("Password must be at least 6 characters.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setOtpError("Password and Confirm Password do not match.");
+      return;
+    }
 
-  const handleSocialClick = (provider) => {
-    setSocialNotice(
-      `${provider} OAuth is not configured yet. Please sign in or sign up with email and password.`
-    );
+    setOtpBusy(true);
+    try {
+      const res = await sendSignupOtpApi({
+        name,
+        email,
+        password,
+        confirmPassword,
+      });
+      setOtpSent(true);
+      setOtpCode("");
+      setExpiresLeft(res?.expiresInSeconds || 300);
+      setCooldownLeft(res?.cooldownSeconds || 60);
+      setOtpMessage(res?.message || "A 6-digit verification code has been sent to your email.");
+    } catch (err) {
+      setOtpError(err.message || "Failed to send OTP.");
+    } finally {
+      setOtpBusy(false);
+    }
   };
+
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    setOtpError("");
+    setOtpMessage("");
+
+    const cleaned = otpCode.replace(/\D/g, "").slice(0, 6);
+    if (cleaned.length !== 6) {
+      setOtpError("Please enter the 6-digit verification code.");
+      return;
+    }
+
+    setOtpBusy(true);
+    try {
+      const res = await verifySignupOtpApi({
+        email: String(formData?.email || "").trim(),
+        otp: cleaned,
+      });
+      if (onAuthSuccess && res?.token && res?.user) {
+        onAuthSuccess(res.token, res.user);
+      }
+    } catch (err) {
+      setOtpError(err.message || "OTP verification failed.");
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const handleSocialLogin = (provider) => {
+    window.location.href = getOAuthStartUrl(provider);
+  };
+
+  const activeError = isSignup ? otpError || authError : authError;
+  const busy = authLoading || otpBusy;
 
   return (
     <div
@@ -146,7 +253,7 @@ export default function AuthModal({
       aria-modal="true"
       aria-labelledby="auth-modal-title"
       onClick={() => {
-        if (!authLoading) onClose();
+        if (!busy) onClose();
       }}
     >
       <div
@@ -157,7 +264,7 @@ export default function AuthModal({
           type="button"
           className="auth-close"
           aria-label="Close authentication modal"
-          disabled={authLoading}
+          disabled={busy}
           onClick={onClose}
         >
           <X size={18} />
@@ -233,11 +340,10 @@ export default function AuthModal({
               type="button"
               role="tab"
               aria-selected={!isSignup}
-              disabled={authLoading}
+              disabled={busy}
               className={`auth-mode-tab ${!isSignup ? "is-active" : ""}`}
               onClick={() => {
-                setResetSent(false);
-                setSocialNotice("");
+                resetLocalMessages();
                 onSwitchToLogin();
               }}
             >
@@ -247,11 +353,10 @@ export default function AuthModal({
               type="button"
               role="tab"
               aria-selected={isSignup}
-              disabled={authLoading}
+              disabled={busy}
               className={`auth-mode-tab ${isSignup ? "is-active" : ""}`}
               onClick={() => {
-                setResetSent(false);
-                setSocialNotice("");
+                resetLocalMessages();
                 onSwitchToSignup();
               }}
             >
@@ -262,90 +367,242 @@ export default function AuthModal({
           <div key={authPage} className="auth-animated-body">
             <div className="auth-header">
               <h2 id="auth-modal-title">
-                {isSignup ? "Create your account 🚀" : "Welcome back 👋"}
+                {isSignup ? "Create your account" : "Welcome back"}
               </h2>
 
               <p className="auth-subtitle">
                 {isSignup
-                  ? "Start your journey to crack your dream job"
+                  ? otpSent
+                    ? "Enter the 6-digit verification code sent to your email"
+                    : "Verify your email with OTP to create your account"
                   : "Sign in to continue your interview practice"}
               </p>
             </div>
 
-            {authError && (
+            {activeError && (
               <div className="auth-error-banner" role="alert">
                 <AlertCircle size={16} />
-                <span>{authError}</span>
+                <span>{activeError}</span>
               </div>
             )}
 
-            <form className="auth-form" onSubmit={onSubmit}>
-              {isSignup && (
+            {otpMessage && isSignup && (
+              <div
+                className="auth-error-banner"
+                role="status"
+                style={{
+                  background: "rgba(16, 185, 129, 0.14)",
+                  borderColor: "rgba(16, 185, 129, 0.35)",
+                  color: "#6ee7b7",
+                }}
+              >
+                <CheckCircle2 size={16} />
+                <span>{otpMessage}</span>
+              </div>
+            )}
+
+            {isSignup ? (
+              otpSent ? (
+                <form className="auth-form" onSubmit={handleVerifyOtp}>
+                  <div className="auth-field">
+                    <label htmlFor="auth-otp">6-Digit Verification Code</label>
+                    <div className="auth-input-group">
+                      <KeyRound size={17} />
+                      <input
+                        id="auth-otp"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        placeholder="Enter 6-digit OTP"
+                        value={otpCode}
+                        onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                        disabled={otpBusy}
+                        style={{ letterSpacing: "0.28em", fontWeight: 700 }}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      fontSize: 12.5,
+                      color: "#94a3b8",
+                      marginTop: -4,
+                    }}
+                  >
+                    <span>
+                      {expiresLeft > 0
+                        ? `Expires in ${fmtCountdown(expiresLeft)}`
+                        : "Code expired — please resend"}
+                    </span>
+                    <button
+                      type="button"
+                      className="auth-forgot-btn"
+                      disabled={otpBusy || cooldownLeft > 0}
+                      onClick={handleSendOtp}
+                    >
+                      {cooldownLeft > 0
+                        ? `Resend in ${cooldownLeft}s`
+                        : "Resend OTP"}
+                    </button>
+                  </div>
+
+                  <button type="submit" className="auth-submit" disabled={otpBusy || expiresLeft <= 0}>
+                    <span>{otpBusy ? "Verifying..." : "Verify OTP & Create Account"}</span>
+                    <ArrowRight size={17} />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="auth-forgot-btn"
+                    style={{ alignSelf: "center" }}
+                    disabled={otpBusy}
+                    onClick={() => {
+                      setOtpSent(false);
+                      setOtpCode("");
+                      setOtpError("");
+                    }}
+                  >
+                    Edit email or signup details
+                  </button>
+                </form>
+              ) : (
+                <form
+                  className="auth-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleSendOtp();
+                  }}
+                >
+                  <div className="auth-field">
+                    <label htmlFor="auth-name">Full Name</label>
+                    <div className="auth-input-group">
+                      <UserRound size={17} />
+                      <input
+                        id="auth-name"
+                        type="text"
+                        name="name"
+                        placeholder="Enter your full name"
+                        value={formData.name}
+                        onChange={onChange}
+                        disabled={busy}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="auth-field">
+                    <label htmlFor="auth-email">Email Address</label>
+                    <div className="auth-input-group">
+                      <Mail size={17} />
+                      <input
+                        id="auth-email"
+                        type="email"
+                        name="email"
+                        placeholder="Enter your email"
+                        value={formData.email}
+                        onChange={onChange}
+                        disabled={busy}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="auth-field">
+                    <label htmlFor="auth-password">Password</label>
+                    <div className="auth-input-group">
+                      <LockKeyhole size={17} />
+                      <input
+                        id="auth-password"
+                        type={showPassword ? "text" : "password"}
+                        name="password"
+                        placeholder="Create a password (min 6 chars)"
+                        value={formData.password}
+                        onChange={onChange}
+                        disabled={busy}
+                        required
+                      />
+                      <button
+                        type="button"
+                        className="password-toggle"
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        onClick={onTogglePassword}
+                      >
+                        {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="auth-field">
+                    <label htmlFor="auth-confirm-password">Confirm Password</label>
+                    <div className="auth-input-group">
+                      <LockKeyhole size={17} />
+                      <input
+                        id="auth-confirm-password"
+                        type={showPassword ? "text" : "password"}
+                        name="confirmPassword"
+                        placeholder="Re-enter your password"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        disabled={busy}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <button type="submit" className="auth-submit" disabled={busy}>
+                    <span>{otpBusy ? "Sending OTP..." : "Send OTP"}</span>
+                    <ArrowRight size={17} />
+                  </button>
+                </form>
+              )
+            ) : (
+              <form className="auth-form" onSubmit={onSubmit}>
                 <div className="auth-field">
-                  <label htmlFor="auth-name">Full Name</label>
+                  <label htmlFor="auth-email">Email Address</label>
                   <div className="auth-input-group">
-                    <UserRound size={17} />
+                    <Mail size={17} />
                     <input
-                      id="auth-name"
-                      type="text"
-                      name="name"
-                      placeholder="Enter your full name"
-                      value={formData.name}
+                      id="auth-email"
+                      type="email"
+                      name="email"
+                      placeholder="Enter your email"
+                      value={formData.email}
                       onChange={onChange}
-                      disabled={authLoading}
+                      disabled={busy}
                       required
                     />
                   </div>
                 </div>
-              )}
 
-              <div className="auth-field">
-                <label htmlFor="auth-email">Email Address</label>
-                <div className="auth-input-group">
-                  <Mail size={17} />
-                  <input
-                    id="auth-email"
-                    type="email"
-                    name="email"
-                    placeholder="Enter your email"
-                    value={formData.email}
-                    onChange={onChange}
-                    disabled={authLoading}
-                    required
-                  />
+                <div className="auth-field">
+                  <label htmlFor="auth-password">Password</label>
+                  <div className="auth-input-group">
+                    <LockKeyhole size={17} />
+                    <input
+                      id="auth-password"
+                      type={showPassword ? "text" : "password"}
+                      name="password"
+                      placeholder="Enter your password"
+                      value={formData.password}
+                      onChange={onChange}
+                      disabled={busy}
+                      required
+                    />
+                    <button
+                      type="button"
+                      className="password-toggle"
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      onClick={onTogglePassword}
+                    >
+                      {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                    </button>
+                  </div>
                 </div>
-              </div>
 
-              <div className="auth-field">
-                <label htmlFor="auth-password">Password</label>
-                <div className="auth-input-group">
-                  <LockKeyhole size={17} />
-                  <input
-                    id="auth-password"
-                    type={showPassword ? "text" : "password"}
-                    name="password"
-                    placeholder={
-                      isSignup
-                        ? "Create a password (min 6 chars)"
-                        : "Enter your password"
-                    }
-                    value={formData.password}
-                    onChange={onChange}
-                    disabled={authLoading}
-                    required
-                  />
-                  <button
-                    type="button"
-                    className="password-toggle"
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                    onClick={onTogglePassword}
-                  >
-                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-                  </button>
-                </div>
-              </div>
-
-              {!isSignup && (
                 <div className="auth-forgot-row">
                   {resetSent ? (
                     <span className="auth-reset-msg">
@@ -372,28 +629,16 @@ export default function AuthModal({
                     </span>
                   )}
                 </div>
-              )}
 
-              <button
-                type="submit"
-                className="auth-submit"
-                disabled={authLoading}
-              >
-                <span>
-                  {authLoading
-                    ? isSignup
-                      ? "Creating Account..."
-                      : "Signing In..."
-                    : isSignup
-                    ? "Sign Up"
-                    : "Sign In"}
-                </span>
-                <ArrowRight size={17} />
-              </button>
-            </form>
+                <button type="submit" className="auth-submit" disabled={busy}>
+                  <span>{authLoading ? "Signing In..." : "Sign In"}</span>
+                  <ArrowRight size={17} />
+                </button>
+              </form>
+            )}
 
             <div className="auth-divider">
-              <span>or continue with</span>
+              <span>OR CONTINUE WITH</span>
             </div>
 
             <div className="auth-social-grid">
@@ -401,8 +646,9 @@ export default function AuthModal({
                 type="button"
                 className="auth-social-btn"
                 aria-label="Continue with Google"
-                disabled={authLoading}
-                onClick={() => handleSocialClick("Google")}
+                title="Continue with Google"
+                disabled={busy}
+                onClick={() => handleSocialLogin("google")}
               >
                 <GoogleIcon />
               </button>
@@ -410,8 +656,9 @@ export default function AuthModal({
                 type="button"
                 className="auth-social-btn"
                 aria-label="Continue with GitHub"
-                disabled={authLoading}
-                onClick={() => handleSocialClick("GitHub")}
+                title="Continue with GitHub"
+                disabled={busy}
+                onClick={() => handleSocialLogin("github")}
               >
                 <GitHubIcon />
               </button>
@@ -419,16 +666,13 @@ export default function AuthModal({
                 type="button"
                 className="auth-social-btn"
                 aria-label="Continue with LinkedIn"
-                disabled={authLoading}
-                onClick={() => handleSocialClick("LinkedIn")}
+                title="Continue with LinkedIn"
+                disabled={busy}
+                onClick={() => handleSocialLogin("linkedin")}
               >
                 <LinkedInIcon />
               </button>
             </div>
-
-            {socialNotice && (
-              <p className="auth-social-notice">{socialNotice}</p>
-            )}
 
             <div className="auth-switch">
               {isSignup ? (
@@ -436,10 +680,9 @@ export default function AuthModal({
                   Already have an account?{" "}
                   <button
                     type="button"
-                    disabled={authLoading}
+                    disabled={busy}
                     onClick={() => {
-                      setResetSent(false);
-                      setSocialNotice("");
+                      resetLocalMessages();
                       onSwitchToLogin();
                     }}
                   >
@@ -451,10 +694,9 @@ export default function AuthModal({
                   Don&apos;t have an account?{" "}
                   <button
                     type="button"
-                    disabled={authLoading}
+                    disabled={busy}
                     onClick={() => {
-                      setResetSent(false);
-                      setSocialNotice("");
+                      resetLocalMessages();
                       onSwitchToSignup();
                     }}
                   >

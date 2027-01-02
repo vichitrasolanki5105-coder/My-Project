@@ -19,8 +19,28 @@ const userSchema = new mongoose.Schema(
 
         password: {
             type: String,
-            required: true,
-            minlength: 6
+            required: function () {
+                return !this.authProvider || this.authProvider === "local";
+            },
+            minlength: 6,
+            default: undefined
+        },
+
+        authProvider: {
+            type: String,
+            enum: ["local", "google", "github", "linkedin"],
+            default: "local"
+        },
+
+        isEmailVerified: {
+            type: Boolean,
+            default: false
+        },
+
+        oauthProviders: {
+            googleId: { type: String, default: null },
+            githubId: { type: String, default: null },
+            linkedinId: { type: String, default: null }
         },
 
         role: {
@@ -71,7 +91,9 @@ const userSchema = new mongoose.Schema(
 
 // Password hashing
 userSchema.pre("save", async function () {
-    if (!this.isModified("password")) return;
+    if (!this.isModified("password") || !this.password) return;
+    // Allow pre-hashed bcrypt passwords when creating user from verified OTP
+    if (/^\$2[aby]\$\d{2}\$.{53}$/.test(this.password)) return;
 
     const salt = await bcrypt.genSalt(10);
     this.password = await bcrypt.hash(this.password, salt);
@@ -79,6 +101,7 @@ userSchema.pre("save", async function () {
 
 // Password checking
 userSchema.methods.comparePassword = async function (enteredPassword) {
+    if (!this.password) return false;
     return await bcrypt.compare(enteredPassword, this.password);
 };
 

@@ -2,17 +2,21 @@ const crypto = require("crypto");
 const express = require("express");
 const router = express.Router();
 const jwt = require("jsonwebtoken");
+const bcrypt = require("bcryptjs");
 const User = require("../models/user");
+const SignupOtp = require("../models/SignupOtp");
 const { protect, isAuthorizedAdmin } = require("../middleware/authMiddleware");
 const {
   getAppBaseUrl,
   isValidEmailAddress,
   sendEmailOnce,
+  sendDirectEmail,
   dispatchEmailInBackground,
 } = require("../services/emailService");
 const {
   buildWelcomeEmail,
   buildPasswordResetEmail,
+  buildSignupOtpEmail,
 } = require("../services/emailTemplates");
 
 const generateToken = (id) => {
@@ -40,7 +44,220 @@ function serializeUser(user) {
   };
 }
 
-// SIGNUP API
+const OTP_EXPIRY_MINUTES = 5;
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+
+function hashOtp(otp) {
+  return crypto.createHash("sha256").update(String(otp)).digest("hex");
+}
+
+// POST /api/auth/send-otp - Validate signup fields, store hashed OTP & send via SMTP
+router.post("/send-otp", async (req, res) => {
+  try {
+    const name = String(req.body?.name || "").trim();
+    const email = String(req.body?.email || "").trim().toLowerCase();
+    const password = String(req.body?.password || "");
+    const confirmPassword = String(
+      req.body?.confirmPassword !== undefined ? req.body.confirmPassword : password
+    );
+
+    if (!name || !email || !password) {
+      return res.status(400).json({
+        message: "Please fill in Full Name, Email Address, and Password.",
+      });
+    }
+
+    if (!isValidEmail(email)) {
+      return res.status(400).json({
+        message: "Please enter a valid email address.",
+      });
+    }
+
+    if (password.length < 6) {
+      return res.status(400).json({
+        message: "Password must be at least 6 characters.",
+      });
+    }
+
+    if (password !== confirmPassword) {
+      return res.status(400).json({
+        message: "Password and Confirm Password do not match.",
+      });
+    }
+
+    const existingUser = await User.findOne({ email }).select("_id").lean();
+    if (existingUser) {
+      return res.status(409).json({
+        message: "An account with this email already exists. Please sign in instead.",
+      });
+    }
+
+    // Enforce resend cooldown
+    const existingOtp = await SignupOtp.findOne({ email }).lean();
+    if (existingOtp && existingOtp.lastSentAt) {
+      const elapsed = Date.now() - new Date(existingOtp.lastSentAt).getTime();
+      if (elapsed < OTP_RESEND_COOLDOWN_MS) {
+        const waitSec = Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsed) / 1000);
+        return res.status(429).json({
+          message: `Please wait ${waitSec}s before requesting a new verification code.`,
+          retryAfterSeconds: waitSec,
+        });
+      }
+    }
+
+    // Cryptographically random 6-digit OTP (NEVER returned in API response or logged)
+    const otp = String(crypto.randomInt(100000, 1000000));
+    const otpHash = hashOtp(otp);
+    const passwordHash = await bcrypt.hash(password, 10);
+    const expiresAt = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
+
+    await SignupOtp.findOneAndUpdate(
+      { email },
+      {
+        $set: {
+          name,
+          email,
+          passwordHash,
+          otpHash,
+          attempts: 0,
+          maxAttempts: OTP_MAX_ATTEMPTS,
+          lastSentAt: new Date(),
+          used: false,
+          expiresAt,
+        },
+      },
+      { upsert: true, returnDocument: "after" }
+    );
+
+    const mailRes = await sendDirectEmail({
+      to: email,
+      template: buildSignupOtpEmail({
+        name,
+        otp,
+        expiresMinutes: OTP_EXPIRY_MINUTES,
+      }),
+    });
+
+    if (!mailRes.sent) {
+      return res.status(mailRes.reason === "smtp_not_configured" ? 503 : 502).json({
+        message:
+          mailRes.message ||
+          "Unable to send verification code right now. Please try again later.",
+      });
+    }
+
+    return res.json({
+      message: "A 6-digit verification code has been sent to your email.",
+      expiresInSeconds: OTP_EXPIRY_MINUTES * 60,
+      cooldownSeconds: Math.round(OTP_RESEND_COOLDOWN_MS / 1000),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || "Failed to send verification OTP.",
+    });
+  }
+});
+
+// POST /api/auth/verify-otp - Verify hashed OTP, create verified User, auto-login
+router.post("/verify-otp", async (req, res) => {
+  try {
+    const email = String(req.body?.email || "").trim().toLowerCase();
+    const otp = String(req.body?.otp || "").trim();
+
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ message: "Please provide a valid email address." });
+    }
+    if (!/^\d{6}$/.test(otp)) {
+      return res.status(400).json({ message: "Please enter a valid 6-digit OTP code." });
+    }
+
+    const record = await SignupOtp.findOne({ email });
+    if (!record || record.used) {
+      return res.status(400).json({
+        message: "No active verification code found. Please request a new OTP.",
+      });
+    }
+
+    if (record.expiresAt.getTime() < Date.now()) {
+      await SignupOtp.deleteOne({ _id: record._id });
+      return res.status(400).json({
+        message: "This OTP has expired. Please request a new verification code.",
+      });
+    }
+
+    if (record.attempts >= (record.maxAttempts || OTP_MAX_ATTEMPTS)) {
+      await SignupOtp.deleteOne({ _id: record._id });
+      return res.status(429).json({
+        message: "Too many incorrect attempts. Please request a new verification code.",
+      });
+    }
+
+    const candidateHash = hashOtp(otp);
+    const isMatch = crypto.timingSafeEqual(
+      Buffer.from(candidateHash, "hex"),
+      Buffer.from(record.otpHash, "hex")
+    );
+
+    if (!isMatch) {
+      record.attempts += 1;
+      await record.save();
+      const remaining = Math.max(0, (record.maxAttempts || OTP_MAX_ATTEMPTS) - record.attempts);
+      return res.status(400).json({
+        message:
+          remaining > 0
+            ? `Incorrect OTP code. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.`
+            : "Too many incorrect attempts. Please request a new OTP.",
+      });
+    }
+
+    // Check duplicate again just in case of race condition
+    const alreadyExists = await User.findOne({ email }).select("_id").lean();
+    if (alreadyExists) {
+      await SignupOtp.deleteOne({ _id: record._id });
+      return res.status(409).json({
+        message: "An account with this email already exists. Please sign in.",
+      });
+    }
+
+    // Mark OTP used & remove to strictly prevent reuse
+    record.used = true;
+    await record.save();
+    await SignupOtp.deleteOne({ _id: record._id });
+
+    const user = await User.create({
+      name: record.name,
+      email: record.email,
+      password: record.passwordHash,
+      authProvider: "local",
+      isEmailVerified: true,
+      role: "user", // Strictly prevent self-assigned admin role
+      isActive: true,
+    });
+
+    const appUrl = getAppBaseUrl(req);
+    dispatchEmailInBackground({
+      user,
+      emailType: "welcome",
+      eventKey: `welcome:${user._id}`,
+      preferenceKey: "emailNotifications",
+      to: user.email,
+      template: buildWelcomeEmail({ name: user.name, appUrl }),
+    });
+
+    return res.status(201).json({
+      message: "Email verified successfully! Your account is now active.",
+      token: generateToken(user._id),
+      user: serializeUser(user),
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message || "Failed to verify OTP.",
+    });
+  }
+});
+
+// SIGNUP API (deprecated in favor of OTP flow — returns clear guidance unless existing direct callers)
 router.post("/signup", async (req, res) => {
   try {
     const name = String(req.body?.name || "").trim();
